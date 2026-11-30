@@ -29,7 +29,7 @@ Control4 Navigator ──▶ Control4 controller (driver) ──HTTP──▶ Ra
 
 **Install:**
 ```bash
-scp -r bridge pi@<pi-address>:~/hatch-bridge
+scp -r bridge <user>@<pi-address>:~/hatch-bridge
 ssh <user>@<pi-address>
 cd hatch-bridge && sudo ./install.sh
 ```
@@ -43,7 +43,7 @@ Close the Hatch app on every phone first. Each unit allows only one Bluetooth co
 - starts the `hatch-rest` service
 
 **Name your units:**
-1. Run `curl "http://<pi>:8080/hatch1/identify?token=<TOKEN>"`. That unit blinks.
+1. Run `curl "http://<pi-adress>:8080/hatch1/identify?token=<TOKEN>"`. That unit blinks.
 2. Rename it in `config.yaml`, e.g. `nursery`.
 3. Run `sudo systemctl restart hatch-rest`.
 
