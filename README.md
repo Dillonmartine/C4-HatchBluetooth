@@ -25,13 +25,12 @@ Control4 Navigator ──▶ Control4 controller (driver) ──HTTP──▶ Ra
 
 **Hardware:**
 - Any Pi with working Bluetooth. A Zero 2 W is plenty, and a USB Bluetooth dongle works too.
-- Raspberry Pi OS **64-bit**, Bookworm or later.
-- Place the Pi within about 10 m of the Hatch units.
+- Raspberry Pi OS Bookworm or later.
 
 **Install:**
 ```bash
 scp -r bridge pi@<pi-address>:~/hatch-bridge
-ssh pi@<pi-address>
+ssh <user>@<pi-address>
 cd hatch-bridge && sudo ./install.sh
 ```
 Close the Hatch app on every phone first. Each unit allows only one Bluetooth connection, so the Pi can't find a unit while an app holds it.
@@ -133,10 +132,7 @@ The Chrome-based checks use `google-chrome` by default. Set `CHROME=/path/to/chr
 - **Gen 1 Hatch only.** Wi-Fi Hatch models aren't supported.
 - **Local-network bridge.** The Pi and the Control4 controller must reach each other.
 - **Bluetooth.** The Hatch accepts one Bluetooth connection at a time, so the bridge can't reach a unit while the Hatch phone app is connected to it.
-- **Not yet confirmed on hardware.**
-  - The panel's WebView details (tile messages, the `controller://` URL and Navigator's JavaScript bridge) follow how other public drivers use them, not official Control4 documentation.
-  - The light driver's Extras setup XML follows the documented Extras state format, but hasn't been verified against the official schema.
-  - Set **Debug Mode** to On and check the Lua output if something doesn't behave.
+- Set **Debug Mode** to On and check the Lua output if something doesn't behave.
 
 ## Credits
 
