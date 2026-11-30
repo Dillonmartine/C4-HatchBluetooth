@@ -1,0 +1,55 @@
+<html><body style="font-family: Arial, sans-serif; font-size: 13px; max-width: 760px;">
+<h2><img src="icon.png" width="40" style="vertical-align:middle"> Hatch Rest Sound Machine &mdash; Panel (v4)</h2>
+<p>Each Hatch is a single tile in its room. Tapping the tile opens a full-screen control panel with:</p>
+<ul>
+  <li>a large power button</li>
+  <li>a volume slider and sound tiles</li>
+  <li>a brightness slider and color swatches</li>
+  <li>the scenes defined on the bridge</li>
+</ul>
+<p>The tile icon shows whether the Hatch is on or off.</p>
+<p>The panel is built into this driver and served by the Control4 controller, so it needs no web server of its own. The driver talks to the <b>hatch-rest</b> Raspberry Pi bridge, which talks to the Hatch over Bluetooth.</p>
+
+<h3>Setup</h3>
+<ol>
+  <li>Keep the file name <b>hatch_rest_panel.c4z</b>. The tile icons are loaded by that name.</li>
+  <li>Add one driver per Hatch to its room.</li>
+  <li>Set these properties:
+    <ul>
+      <li><b>Bridge IP Address</b></li>
+      <li><b>API Token</b>: <code>HATCH_TOKEN</code> from <code>/etc/hatch-rest/hatch-rest.env</code> on the Pi.</li>
+      <li><b>Hatch Device Name</b>: for example <code>nursery</code>.</li>
+    </ul>
+  </li>
+  <li>Click <b>Test Connection</b>. Wait about 5 seconds for the driver to send the panel link to Navigator, then <b>Refresh Navigators</b>. If tapping the tile does nothing, click <b>Re-send Panel URL to Navigators</b> and refresh again.</li>
+  <li>Optionally, set <b>Panel Title</b> to the name you want shown at the top of the panel. The default is the device name.</li>
+</ol>
+
+<h3>How the panel connects</h3>
+<ul>
+  <li><b>Opening the panel:</b> Navigator opens <code>controller://driver/hatch_rest_panel/ui/index.html</code>. It loads the page through its own connection to the controller, not a LAN address, so it works away from home wherever the Control4 app works.</li>
+  <li><b>Controlling the Hatch:</b> the page talks to this driver through Navigator's built-in JavaScript bridge, not over the network. The bridge token never reaches the page.</li>
+  <li><b>Panel Test URL</b> (read-only) is a LAN-only link for testing the page in a desktop browser. It uses a small port on the controller, <b>Test Port</b>, which defaults to 18000 plus a number based on the device ID, and a random key. <b>Regenerate Panel Key</b> invalidates old test links. <b>Controller IP Override</b> only affects this test link.</li>
+  <li>If tapping the tile does nothing, click <b>Re-send Panel URL to Navigators</b>, then Refresh Navigators.</li>
+</ul>
+
+<h3>Behavior</h3>
+<ul>
+  <li><b>Power</b> controls light and sound together (the Gen 1 Hatch has one power switch). <b>On Scene</b> optionally runs a bridge scene when turning on from off.</li>
+  <li><b>Light 0%</b> darkens the light but keeps the sound playing. Raising brightness while the Hatch is off turns it on.</li>
+  <li><b>Volume and sound</b> changes don't turn the Hatch on or off.</li>
+  <li>The panel refreshes every 2 seconds while it's open. When the Hatch or bridge can't be reached, the panel shows <i>Offline</i> and greys out its controls. The reason is written to the Lua log and the <b>Status</b> property, never to the panel.</li>
+</ul>
+
+<h3>Programming</h3>
+<p><b>Commands:</b> Turn On, Turn Off, Toggle, Set Brightness, Set Color, Set Sound, Set Volume, Volume Up, Volume Down, Run Bridge Scene, Identify, Refresh.</p>
+<p><b>Variables:</b> <code>POWER</code>, <code>BRIGHTNESS</code>, <code>VOLUME</code>, <code>SOUND</code>.</p>
+
+<h3>Notes</h3>
+<ul>
+  <li>Requires Control4 OS 3.1.3 or later and a recent Control4 app (for the mobile web view).</li>
+    <li><b>Bluetooth:</b> the Hatch allows one Bluetooth connection, so the bridge can't reach it while the Hatch phone app is open.</li>
+  <li>Set <b>Debug Mode</b> to On to log panel requests and bridge calls to the Lua output.</li>
+</ul>
+<p>Driver version 4.0.0</p>
+</body></html>

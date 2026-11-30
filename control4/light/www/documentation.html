@@ -1,0 +1,63 @@
+<html><body style="font-family: Arial, sans-serif; font-size: 13px; max-width: 760px;">
+<h2><img src="icon.png" width="40" style="vertical-align:middle"> Hatch Rest Sound Machine (Gen 1) &mdash; v2</h2>
+<p>Controls a 1st-generation Hatch Rest through the <b>hatch-rest</b> Raspberry Pi bridge, which talks to the unit over Bluetooth. Each Hatch is <b>one color light device</b>:</p>
+<table border="1" cellpadding="4" cellspacing="0">
+<tr><td><b>Tap / On / Off</b></td><td>Hatch master power (light and sound together)</td></tr>
+<tr><td><b>Brightness slider</b></td><td>Nightlight brightness. 0% turns the Hatch off.</td></tr>
+<tr><td><b>Color wheel</b></td><td>Nightlight color</td></tr>
+<tr><td><b>Extras &rarr; Sound</b></td><td>Choose the sound (No sound, White noise, Ocean, Rain, ...)</td></tr>
+<tr><td><b>Extras &rarr; Volume</b></td><td>Sound volume, 0&ndash;100%</td></tr>
+</table>
+<p>To open Extras in Navigator, press and hold the light, then choose <i>Extras</i>. Requires OS 3.3 or newer.</p>
+
+<h3>Setup</h3>
+<ol>
+  <li>Run the bridge on the Pi and confirm that <code>http://&lt;pi&gt;:8080/health</code> works. Give the Pi a DHCP reservation.</li>
+  <li>Set these properties:
+    <ul>
+      <li><b>Bridge IP Address</b> and <b>Bridge Port</b> (8080).</li>
+      <li><b>API Token</b>: <code>HATCH_TOKEN</code> from <code>/etc/hatch-rest/hatch-rest.env</code> on the Pi.</li>
+      <li><b>Hatch Device Name</b>: the name from the bridge's <code>config.yaml</code> (for example <code>nursery</code>). Use <code>all</code> or <code>nursery,big-girl-room</code> to control several units as one device.</li>
+    </ul>
+  </li>
+  <li>Click <b>Test Connection</b>. Status should read <i>Online</i>.</li>
+  <li>To check which unit this driver controls, click <b>Identify</b>. That Hatch's light blinks three times.</li>
+</ol>
+
+<h3>Shared power</h3>
+<p>The Gen 1 Hatch has a single power switch for both light and sound, so:</p>
+<ul>
+  <li><b>Off</b> (or brightness 0%) turns everything off, including the sound.</li>
+  <li><b>Sound with no light:</b> if the Hatch is on with the light dark (for example after a "nap" scene), the device shows <b>On at 1%</b>, so it doesn't look off while sound is playing.</li>
+  <li><b>Changing volume or sound in Extras</b> doesn't turn the Hatch on or off.</li>
+  <li><b>Turning on restores the previous brightness and color</b> (Control4 "Previous" On mode). If the last session was sound-only, it restores the last real brightness instead of 1%.</li>
+</ul>
+
+<h3>Properties</h3>
+<table border="1" cellpadding="4" cellspacing="0">
+<tr><td><b>On Scene</b></td><td>Optional. Name of a bridge scene (for example <code>bedtime</code>) to run when the device is turned on from Off with a plain On/Toggle. An explicit brightness still wins.</td></tr>
+<tr><td><b>On Volume</b></td><td>Optional. When greater than 0, turning on from Off also sets this volume.</td></tr>
+<tr><td><b>Brightness Step / Volume Step</b></td><td>Percent change per step: per keypad hold repeat (brightness) and per Volume Up/Down command.</td></tr>
+<tr><td><b>Poll Interval / Poll Mode</b></td><td><i>Cached</i> reads the bridge's last-known state without using Bluetooth, so the Hatch app isn't locked out. Cached mode still reports the unit offline if its last command failed. <i>Live</i> reads the unit itself, which catches changes made in the Hatch app.</td></tr>
+</table>
+
+<h3>Keypads</h3>
+<p>Bind like any dimmer:</p>
+<ul>
+  <li>Top press turns it on. Bottom press turns it off. Toggle toggles.</li>
+  <li>Holding top or bottom ramps the <b>brightness</b>. Holding down stops at 1% and never turns it off.</li>
+</ul>
+<p>For volume on a keypad, program a button with Volume Up/Down, or use a bridge scene.</p>
+
+<h3>Programming</h3>
+<p><b>Device-specific commands:</b> Turn On, Turn Off, Toggle, Set Brightness, Set Color (hex or <code>gradient</code>), Set Sound, Set Volume, Volume Up, Volume Down, Run Bridge Scene, Identify, Refresh.</p>
+<p><b>Variables:</b> <code>POWER</code>, <code>BRIGHTNESS</code>, <code>VOLUME</code>, <code>SOUND</code>.</p>
+
+<h3>Notes</h3>
+<ul>
+  <li>The Hatch accepts one Bluetooth connection at a time. While its phone app is open, the bridge can't reach it, and Status shows <i>Hatch unreachable</i>.</li>
+  <li>Color is sent to the Hatch as fully saturated RGB. Brightness is controlled separately by the slider.</li>
+  <li>Set <b>Debug Mode</b> to On to print every command, request and response (including Extras messages) to the Lua output window.</li>
+</ul>
+<p>Driver version 2.0.1</p>
+</body></html>

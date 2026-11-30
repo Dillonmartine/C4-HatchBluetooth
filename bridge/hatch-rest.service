@@ -1,0 +1,29 @@
+[Unit]
+Description=Hatch Rest (gen 1) Bluetooth HTTP bridge
+After=bluetooth.target network-online.target
+Wants=bluetooth.target network-online.target
+
+[Service]
+Type=simple
+User=hatch
+Group=hatch
+SupplementaryGroups=bluetooth
+EnvironmentFile=/etc/hatch-rest/hatch-rest.env
+WorkingDirectory=/opt/hatch-rest
+ExecStart=/opt/hatch-rest/venv/bin/python -m hatch_rest
+Restart=always
+RestartSec=5
+
+# Hardening (BLE goes over D-Bus to bluetoothd, so no raw socket caps needed)
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_BLUETOOTH
+LockPersonality=true
+
+[Install]
+WantedBy=multi-user.target

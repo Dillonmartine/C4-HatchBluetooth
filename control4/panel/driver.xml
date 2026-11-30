@@ -1,0 +1,143 @@
+<devicedata>
+  <copyright>MIT</copyright>
+  <creator>Dillon</creator>
+  <manufacturer>Hatch</manufacturer>
+  <name>Hatch Rest Sound Machine (Panel)</name>
+  <model>Rest (Gen 1) via Pi Bridge</model>
+  <created>11/29/2026 10:00</created>
+  <modified>11/29/2026 10:00</modified>
+  <version>401</version>
+  <control>lua_gen</control>
+  <controlmethod>IP</controlmethod>
+  <driver>DriverWorks</driver>
+  <minimum_os_version>3.1.3</minimum_os_version>
+  <small image_source="c4z">icons/device_sm.png</small>
+  <large image_source="c4z">icons/device_lg.png</large>
+
+  <proxies qty="1">
+    <proxy proxybindingid="5001" name="Hatch" primary="True" image_source="c4z" small_image="icons/device_sm.png" large_image="icons/device_lg.png">uibutton</proxy>
+  </proxies>
+
+  <capabilities>
+    <web_view_url proxybindingid="5001">controller://driver/hatch_rest_panel/ui/index.html</web_view_url>
+    <mobile_web_view_enabled>true</mobile_web_view_enabled>
+    <navigator_display_option proxybindingid="5001">
+      <Icon height="70" width="70">controller://driver/hatch_rest_panel/icons/device/off_70.png</Icon>
+      <Icon height="90" width="90">controller://driver/hatch_rest_panel/icons/device/off_90.png</Icon>
+      <Icon height="300" width="300">controller://driver/hatch_rest_panel/icons/device/off_300.png</Icon>
+      <display_icons>
+        <state id="off">
+          <Icon height="70" width="70">controller://driver/hatch_rest_panel/icons/device/off_70.png</Icon>
+          <Icon height="90" width="90">controller://driver/hatch_rest_panel/icons/device/off_90.png</Icon>
+          <Icon height="300" width="300">controller://driver/hatch_rest_panel/icons/device/off_300.png</Icon>
+        </state>
+        <state id="on">
+          <Icon height="70" width="70">controller://driver/hatch_rest_panel/icons/device/on_70.png</Icon>
+          <Icon height="90" width="90">controller://driver/hatch_rest_panel/icons/device/on_90.png</Icon>
+          <Icon height="300" width="300">controller://driver/hatch_rest_panel/icons/device/on_300.png</Icon>
+        </state>
+      </display_icons>
+    </navigator_display_option>
+  </capabilities>
+
+  <connections>
+    <connection>
+      <id>5001</id>
+      <facing>6</facing>
+      <connectionname>UIBUTTON</connectionname>
+      <type>2</type>
+      <consumer>False</consumer>
+      <audiosource>False</audiosource>
+      <videosource>False</videosource>
+      <linelevel>False</linelevel>
+      <classes>
+        <class>
+          <classname>UIBUTTON</classname>
+        </class>
+      </classes>
+    </connection>
+  </connections>
+
+  <config>
+    <script file="driver.lua" encryption="0" jit="1" />
+    <documentation file="www/documentation.html" />
+
+    <properties>
+      <property><name>Driver Version</name><type>STRING</type><readonly>true</readonly><default>4.0.1</default></property>
+      <property><name>Status</name><type>STRING</type><readonly>true</readonly><default>Not configured</default></property>
+
+      <property><name>Bridge IP Address</name><type>STRING</type><readonly>false</readonly><default></default></property>
+      <property><name>Bridge Port</name><type>RANGED_INTEGER</type><minimum>1</minimum><maximum>65535</maximum><readonly>false</readonly><default>8080</default></property>
+      <property><name>API Token</name><type>STRING</type><password>true</password><readonly>false</readonly><default></default></property>
+      <property><name>Hatch Device Name</name><type>STRING</type><readonly>false</readonly><default>nursery</default></property>
+      <property><name>Panel Title</name><type>STRING</type><readonly>false</readonly><default></default></property>
+
+      <property><name>Test Port</name><type>RANGED_INTEGER</type><minimum>0</minimum><maximum>65535</maximum><readonly>false</readonly><default>0</default></property>
+      <property><name>Controller IP Override</name><type>STRING</type><readonly>false</readonly><default></default></property>
+      <property><name>Panel Test URL</name><type>STRING</type><readonly>true</readonly><default></default></property>
+
+      <property><name>On Scene</name><type>STRING</type><readonly>false</readonly><default></default></property>
+      <property><name>Volume Step</name><type>RANGED_INTEGER</type><minimum>1</minimum><maximum>50</maximum><readonly>false</readonly><default>10</default></property>
+
+      <property><name>Poll Interval (sec)</name><type>RANGED_INTEGER</type><minimum>0</minimum><maximum>3600</maximum><readonly>false</readonly><default>30</default></property>
+      <property>
+        <name>Poll Mode</name><type>LIST</type>
+        <items><item>Cached (no Bluetooth)</item><item>Live (uses Bluetooth)</item></items>
+        <readonly>false</readonly><default>Cached (no Bluetooth)</default>
+      </property>
+
+      <property><name>Power</name><type>STRING</type><readonly>true</readonly><default></default></property>
+      <property><name>Brightness</name><type>STRING</type><readonly>true</readonly><default></default></property>
+      <property><name>Color</name><type>STRING</type><readonly>true</readonly><default></default></property>
+      <property><name>Volume</name><type>STRING</type><readonly>true</readonly><default></default></property>
+      <property><name>Sound</name><type>STRING</type><readonly>true</readonly><default></default></property>
+      <property><name>Last Update</name><type>STRING</type><readonly>true</readonly><default></default></property>
+
+      <property>
+        <name>Debug Mode</name><type>LIST</type>
+        <items><item>Off</item><item>On</item></items>
+        <readonly>false</readonly><default>Off</default>
+      </property>
+    </properties>
+
+    <actions>
+      <action><name>Test Connection</name><command>TEST</command></action>
+      <action><name>Identify (blink light)</name><command>IDENTIFY</command></action>
+      <action><name>Refresh Status</name><command>REFRESH</command></action>
+      <action><name>Regenerate Panel Key</name><command>NEW_KEY</command></action>
+      <action><name>Re-send Panel URL to Navigators</name><command>REPUBLISH</command></action>
+    </actions>
+
+    <commands>
+      <command><name>TURN_ON</name><description>Turn NAME on</description></command>
+      <command><name>TURN_OFF</name><description>Turn NAME off</description></command>
+      <command><name>TOGGLE</name><description>Toggle NAME</description></command>
+      <command><name>VOLUME_UP</name><description>NAME volume up</description></command>
+      <command><name>VOLUME_DOWN</name><description>NAME volume down</description></command>
+      <command>
+        <name>SET_VOLUME</name><description>Set NAME volume to PARAM1 percent</description>
+        <params><param><name>Volume</name><type>RANGED_INTEGER</type><minimum>0</minimum><maximum>100</maximum></param></params>
+      </command>
+      <command>
+        <name>SET_BRIGHTNESS</name><description>Set NAME light brightness to PARAM1 percent</description>
+        <params><param><name>Brightness</name><type>RANGED_INTEGER</type><minimum>0</minimum><maximum>100</maximum></param></params>
+      </command>
+      <command>
+        <name>SET_COLOR</name><description>Set NAME light color to PARAM1 (hex like ff6a00, or gradient)</description>
+        <params><param><name>Color</name><type>STRING</type></param></params>
+      </command>
+      <command>
+        <name>PLAY_SOUND</name><description>Set NAME sound to PARAM1</description>
+        <params><param><name>Sound</name><type>LIST</type>
+          <items><item>noise</item><item>dryer</item><item>ocean</item><item>wind</item><item>rain</item><item>stream</item><item>bird</item><item>crickets</item><item>brahms</item><item>twinkle</item><item>rockabye</item><item>none</item></items>
+        </param></params>
+      </command>
+      <command>
+        <name>RUN_SCENE</name><description>Run bridge scene PARAM1 on NAME</description>
+        <params><param><name>Scene</name><type>STRING</type></param></params>
+      </command>
+      <command><name>IDENTIFY</name><description>Blink NAME light</description></command>
+      <command><name>REFRESH</name><description>Refresh NAME status</description></command>
+    </commands>
+  </config>
+</devicedata>

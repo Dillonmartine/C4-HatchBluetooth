@@ -1,0 +1,46 @@
+# Hatch Rest bridge config.  After editing:  sudo systemctl restart hatch-rest
+#
+# Device names become URL prefixes:  /<name>/power/on   (plus /all/... for every device)
+# Use lowercase a-z, 0-9, - or _.  Not sure which unit is which?  Hit /<name>/identify
+# and that one will blink.
+
+devices:
+  nursery:
+    address: AA:BB:CC:DD:EE:01
+    label: Nursery
+  big-girl-room:
+    address: AA:BB:CC:DD:EE:02
+    label: Big girl room
+    # Per-device overrides merge on top of the global scene of the same name
+    scenes:
+      bedtime:
+        volume: 25
+        color: 3355ff
+
+# Global scenes. Volume and brightness are percent (0-100). Color is hex or "gradient".
+# Sounds: none, stream, noise, dryer, ocean, wind, rain, bird, crickets, brahms, twinkle, rockabye
+scenes:
+  bedtime:
+    power: true
+    sound: noise
+    volume: 35
+    color: ff6a00      # warm amber
+    brightness: 10
+  nap:
+    power: true
+    sound: ocean
+    volume: 30
+    color: ff6a00
+    brightness: 0
+  nightlight:
+    power: true
+    sound: none
+    color: ff6a00
+    brightness: 15
+  wake:                # "OK to wake" green
+    power: true
+    sound: none
+    color: 00ff00
+    brightness: 40
+  "off":
+    power: false

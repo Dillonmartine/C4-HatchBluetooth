@@ -1,0 +1,524 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>Hatch</title>
+<style>
+  :root {
+    --bg: #15171d; --card: #1f2229; --card2: #262a33; --line: #30343f;
+    --text: #eef0f4; --muted: #9aa1b0; --blue: #6fb6ff;
+    --ok: #4cd07d; --bad: #ff6b5e; --glow: #ffb066;
+    --vh: 100vh;
+    --gap: clamp(8px, 1.6vmin, 16px);
+    --pad: clamp(10px, 2vmin, 20px);
+    --r: clamp(10px, 1.8vmin, 18px);
+    --fs: clamp(12px, 1.9vmin, 17px);
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin: 0; height: 100%; overflow: hidden; background: var(--bg); color: var(--text);
+    font: var(--fs)/1.3 -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    -webkit-user-select: none; user-select: none; }
+  button { font: inherit; color: inherit; }
+
+  /* Whole app = exactly one screen */
+  .wrap { height: var(--vh); display: flex; flex-direction: column; gap: var(--gap); padding: var(--pad); }
+  header { display: flex; align-items: center; justify-content: space-between; flex: 0 0 auto; }
+  h1 { font-size: clamp(16px, 2.8vmin, 24px); font-weight: 600; margin: 0; white-space: nowrap;
+    overflow: hidden; text-overflow: ellipsis; }
+  .status { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: .85em; white-space: nowrap; }
+  .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--muted); }
+  .dot.ok { background: var(--ok); } .dot.bad { background: var(--bad); }
+
+  .main { flex: 1 1 auto; min-height: 0; display: grid; gap: var(--gap); }
+  .col { display: flex; flex-direction: column; gap: var(--gap); min-height: 0; min-width: 0; }
+  .card { background: var(--card); border-radius: var(--r); padding: var(--pad); min-height: 0; min-width: 0;
+    display: flex; flex-direction: column; gap: calc(var(--gap) * .8); }
+  .card h2 { font-size: .78em; text-transform: uppercase; letter-spacing: 1.2px; color: var(--muted);
+    margin: 0; font-weight: 600; display: flex; justify-content: space-between; flex: 0 0 auto; }
+  .card h2 span.val { color: var(--text); letter-spacing: 0; text-transform: none; font-size: 1.15em; }
+
+  /* Hero / power */
+  .hero { flex: 1 1 auto; align-items: center; justify-content: center; text-align: center; }
+  .power { --size: clamp(64px, 22vmin, 220px); width: var(--size); height: var(--size); flex: 0 0 auto;
+    border-radius: 50%; border: 0; background: var(--card2); color: var(--muted); cursor: pointer; outline: none; }
+  .ready .power { transition: background .25s, box-shadow .25s, color .25s; }
+  .power svg { width: 40%; height: 40%; }
+  .power.on { color: #1b1306; background: var(--glow); box-shadow: 0 0 calc(var(--size) * .3) 4px var(--glow); }
+  .power:active { transform: scale(.97); }
+  .big { font-size: 1.6em; font-weight: 600; margin-top: .4em; }
+  .sub { color: var(--muted); margin-top: .15em; font-size: .92em; }
+
+  /* Sliders */
+  .slider-row { display: flex; align-items: center; gap: var(--gap); flex: 0 0 auto; }
+  .step { --s: clamp(36px, 6vmin, 56px); width: var(--s); height: var(--s); flex: 0 0 var(--s); border-radius: var(--r);
+    border: 0; background: var(--card2); font-size: 1.5em; line-height: 1; padding: 0; cursor: pointer; outline: none; }
+  .step:active { background: var(--line); }
+  input[type=range] { -webkit-appearance: none; appearance: none; flex: 1; min-width: 0; height: clamp(36px, 6vmin, 56px);
+    background: transparent; margin: 0; outline: none; }
+  input[type=range]::-webkit-slider-runnable-track { height: clamp(8px, 1.3vmin, 12px); border-radius: 6px;
+    background: linear-gradient(to right, var(--fill) 0, var(--fill) var(--pct), var(--line) var(--pct)); }
+  input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: clamp(26px, 4.4vmin, 36px);
+    height: clamp(26px, 4.4vmin, 36px); margin-top: calc((clamp(8px, 1.3vmin, 12px) - clamp(26px, 4.4vmin, 36px)) / 2);
+    border-radius: 50%; background: #fff; box-shadow: 0 2px 8px rgba(0,0,0,.45); }
+  input[type=range]::-moz-range-track { height: 10px; border-radius: 6px; background: var(--line); }
+  input[type=range]::-moz-range-progress { height: 10px; border-radius: 6px; background: var(--fill); }
+  input[type=range]::-moz-range-thumb { width: 30px; height: 30px; border: 0; border-radius: 50%; background: #fff; }
+  #vol { --fill: var(--blue); } #bri { --fill: var(--glow); }
+
+  /* Sound tiles fill whatever height the card has */
+  .soundcard { flex: 1 1 auto; }
+  .grid { flex: 1 1 auto; min-height: 120px; min-height: 0; display: grid; gap: 8px; gap: calc(var(--gap) * .8);
+    overflow-y: auto; -webkit-overflow-scrolling: touch;
+    grid-template-columns: repeat(6, 1fr); grid-template-columns: repeat(6, minmax(0, 1fr));
+    grid-auto-rows: minmax(44px, 1fr); grid-auto-rows: minmax(clamp(34px, 6vmin, 64px), 1fr); }
+  .tile { background: #262a33; background: var(--card2); border: 2px solid transparent; border-radius: 12px; border-radius: var(--r);
+    min-height: 44px; min-height: clamp(34px, 6vmin, 64px); min-width: 0; color: #eef0f4;
+    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: .25em;
+    padding: 2px; cursor: pointer; outline: none; font-size: .9em; overflow: hidden; }
+  .tile span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+  .tile svg { width: clamp(18px, 4vmin, 34px); height: clamp(18px, 4vmin, 34px); flex: 0 1 auto; min-height: 0;
+    color: var(--muted); }
+  .tile.sel { border-color: var(--blue); background: rgba(111,182,255,.12); }
+  .tile.sel svg { color: var(--blue); }
+  .tile:active { transform: scale(.97); }
+
+  /* Color swatches: one tidy row/grid that scales */
+  .swatches { display: grid; gap: calc(var(--gap) * .8); grid-template-columns: repeat(11, minmax(0, 1fr)); flex: 0 0 auto; }
+  .sw { --d: clamp(26px, 5.2vmin, 50px); width: var(--d); height: var(--d); justify-self: center; border-radius: 50%;
+    border: 3px solid transparent; cursor: pointer; outline: none; padding: 0;
+    box-shadow: inset 0 0 0 1px rgba(255,255,255,.12); }
+  .sw.sel { border-color: #fff; }
+  .sw.grad { background: conic-gradient(#ff4d4d, #ffb84d, #f4ff4d, #4dff88, #4dd2ff, #7a4dff, #ff4dd8, #ff4d4d); }
+
+  /* Scenes */
+  .scenes { display: grid; gap: calc(var(--gap) * .8); flex: 1 1 auto; min-height: 0; grid-auto-rows: minmax(0, 1fr); }
+  .scene { background: var(--card2); border: 0; border-radius: var(--r); padding: .4em; min-height: 0;
+    cursor: pointer; text-transform: capitalize; outline: none; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .scene:active { background: var(--line); }
+  .busy { opacity: .55; pointer-events: none; }
+
+  .foot { flex: 0 0 auto; color: var(--muted); font-size: .75em; }
+  .offline .hero, .offline .card { opacity: .45; pointer-events: none; }
+
+  /* ---------- Landscape (touchscreens, tablets): two columns ---------- */
+  @media (min-aspect-ratio: 23/20) {
+    .main { grid-template-columns: minmax(0, 1fr) minmax(0, 2.1fr); grid-template-rows: minmax(0, 1fr); }
+    .left .scenecard { flex: 0 1 auto; }
+    .left .scenes { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .scene { min-height: clamp(38px, 7vmin, 64px); }
+  }
+
+  /* ---------- Portrait (phones): one column, compact hero ---------- */
+  @media (max-aspect-ratio: 23/20) {
+    .main { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr) auto auto; }
+    .main .col { display: contents; }
+    .hero { flex-direction: row; justify-content: flex-start; text-align: left; gap: var(--gap); }
+    .power { --size: clamp(56px, 16vmin, 120px); }
+    .big { margin-top: 0; font-size: 1.4em; }
+    .grid { grid-template-columns: repeat(4, 1fr); grid-template-columns: repeat(4, minmax(0, 1fr)); }
+    .swatches { grid-template-columns: repeat(11, minmax(0, 1fr)); gap: 4px; }
+    .sw { --d: clamp(22px, 7.2vw, 40px); border-width: 2px; }
+    .power { --size: clamp(48px, 13vmin, 110px); }
+    .card { padding: clamp(8px, 2.6vw, 18px); }
+    .scenes { grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); grid-auto-rows: auto; }
+    .scene { padding: .7em .3em; }
+    /* order: hero, sounds, light, scenes */
+    .hero { order: 1; } .soundcard { order: 2; } .lightcard { order: 3; } .scenecard { order: 4; }
+  }
+
+  /* Short screens: drop tile icons, tighten */
+  @media (max-height: 520px) { .sub { display: none; } }
+  /* icons size to the tile (set from JS); hidden only if tiles are truly tiny */
+  .grid .tile svg { width: var(--ico, 28px); height: var(--ico, 28px); }
+  .grid.noicons .tile svg { display: none; }
+</style>
+</head>
+<body>
+<div class="wrap" id="app">
+  <header>
+    <h1 id="title">Hatch</h1>
+    <div class="status"><span class="dot" id="dot"></span><span id="statusText">Connecting…</span></div>
+  </header>
+
+  <div class="main">
+    <div class="col left">
+      <section class="card hero">
+        <button class="power" id="power" aria-label="Power">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round">
+            <path d="M12 3v8"/><path d="M6.3 6.8a8 8 0 1 0 11.4 0"/></svg>
+        </button>
+        <div class="info">
+          <div class="big" id="heroState">Off</div>
+          <div class="sub" id="heroSub">&nbsp;</div>
+        </div>
+      </section>
+
+      <section class="card scenecard" id="sceneCard">
+        <h2>Scenes</h2>
+        <div class="scenes" id="scenes"></div>
+      </section>
+    </div>
+
+    <div class="col right">
+      <section class="card soundcard">
+        <h2>Volume <span class="val" id="volVal">0%</span></h2>
+        <div class="slider-row">
+          <button class="step" id="volDown" aria-label="Volume down">&minus;</button>
+          <input type="range" id="vol" min="0" max="100" step="1" value="0">
+          <button class="step" id="volUp" aria-label="Volume up">+</button>
+        </div>
+        <div class="grid" id="sounds"></div>
+      </section>
+
+      <section class="card lightcard">
+        <h2>Light <span class="val" id="briVal">0%</span></h2>
+        <div class="slider-row">
+          <button class="step" id="briDown" aria-label="Dimmer">&minus;</button>
+          <input type="range" id="bri" min="0" max="100" step="1" value="0">
+          <button class="step" id="briUp" aria-label="Brighter">+</button>
+        </div>
+        <div class="swatches" id="swatches"></div>
+      </section>
+    </div>
+  </div>
+
+  <div class="foot" id="updated"></div>
+</div>
+
+<script>
+(function () {
+  "use strict";
+
+  // ---------- transport ----------
+  // In Navigator, window.C4 is provided: commands go to the driver's UIRequest()
+  // and replies/pushes arrive in window.onDataToUi(). This rides Navigator's own
+  // controller connection, so it works away from home too.
+  // In a desktop browser (testing), fall back to the driver's LAN HTTP API.
+  function qp(name) {
+    var m = new RegExp("[?&]" + name + "=([^&]*)").exec(window.location.search);
+    return m ? decodeURIComponent(m[1]) : "";
+  }
+  var API = "http://" + (window.location.hostname || "127.0.0.1") + ":" + (qp("p") || "18000");
+  var KEY = qp("k");
+  function hasC4() { return !!(window.C4 && typeof window.C4.sendCommand === "function"); }
+
+  var COLORS = [
+    ["ff6a00", "Amber"], ["ff2a00", "Red"], ["ff9a3c", "Orange"], ["ffd23f", "Yellow"],
+    ["4cff7a", "Green"], ["21d4c4", "Teal"], ["3d7bff", "Blue"], ["9b5cff", "Purple"],
+    ["ff5cc8", "Pink"], ["ffffff", "White"], ["gradient", "Rainbow"]
+  ];
+
+  // Small original line icons for the sound tiles
+  var ICONS = {
+    noise: '<path d="M3 12h2l2-5 3 10 3-12 3 9 2-4h3"/>',
+    ocean: '<path d="M2 15c2.5 0 2.5-2 5-2s2.5 2 5 2 2.5-2 5-2 2.5 2 5 2"/><path d="M2 19c2.5 0 2.5-2 5-2s2.5 2 5 2 2.5-2 5-2 2.5 2 5 2"/><path d="M5 10c1-3 4-5 7-5"/>',
+    rain: '<path d="M7 14a4 4 0 0 1 .5-8A5 5 0 0 1 17 7a3.5 3.5 0 0 1 0 7z"/><path d="M8 17l-1 3M12 17l-1 3M16 17l-1 3"/>',
+    wind: '<path d="M3 9h11a3 3 0 1 0-3-3"/><path d="M3 15h15a3 3 0 1 1-3 3"/><path d="M3 12h8"/>',
+    stream: '<path d="M4 6c4 0 4 4 8 4s4-4 8-4"/><path d="M4 12c4 0 4 4 8 4s4-4 8-4"/><path d="M4 18c4 0 4 2 8 2s4-2 8-2"/>',
+    dryer: '<rect x="4" y="3" width="16" height="18" rx="2"/><circle cx="12" cy="13" r="4.5"/><path d="M7 6h2"/>',
+    bird: '<path d="M4 15c3 0 5-2 6-5 1 3 3 4 6 4l4-4-1 6c-2 3-6 4-10 3"/><circle cx="16" cy="9" r=".6"/>',
+    crickets: '<path d="M12 4v16"/><path d="M8 8l-4-3M16 8l4-3M8 12H4M16 12h4M8 16l-4 3M16 16l4 3"/>',
+    brahms: '<path d="M9 18V6l10-2v12"/><circle cx="7" cy="18" r="2"/><circle cx="17" cy="16" r="2"/>',
+    twinkle: '<path d="M12 3l2.2 5.5L20 9l-4.4 3.8L17 19l-5-3.2L7 19l1.4-6.2L4 9l5.8-.5z"/>',
+    rockabye: '<path d="M4 15a8 8 0 0 0 16 0"/><path d="M8 15V9a4 4 0 0 1 8 0v6"/>',
+    none: '<path d="M11 5L6 9H3v6h3l5 4z"/><path d="M16 9l5 6M21 9l-5 6"/>'
+  };
+  function icon(id) {
+    return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" ' +
+      'stroke-linecap="round" stroke-linejoin="round">' + (ICONS[id] || ICONS.noise) + '</svg>';
+  }
+
+  // ---------- helpers ----------
+  function $(id) { return document.getElementById(id); }
+  var state = null, lastRev = -1, soundsBuilt = false, scenesKey = "";
+  var lockUntil = { vol: 0, bri: 0 };       // ignore server values while the user drags
+  var pollTimer = null, failures = 0;
+
+  var lastData = 0;
+
+  function httpGet(path, params, cb) {
+    var qs = "k=" + encodeURIComponent(KEY);
+    for (var k in params) { if (params.hasOwnProperty(k)) qs += "&" + k + "=" + encodeURIComponent(params[k]); }
+    var x = new XMLHttpRequest();
+    x.open("GET", API + path + "?" + qs + "&_=" + Date.now(), true);
+    x.timeout = 8000;
+    x.onload = function () {
+      if (x.status === 200) { try { cb(JSON.parse(x.responseText)); } catch (e) {} }
+      else { onFail(); }
+    };
+    x.onerror = x.ontimeout = onFail;
+    x.send();
+  }
+
+  // Payload from the driver: JSON wrapped in <hatchpanel>…</hatchpanel>
+  function fromXml(value) {
+    var m = /<hatchpanel>([\s\S]*)<\/hatchpanel>/.exec(String(value || ""));
+    if (!m) return null;
+    var txt = m[1].replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&amp;/g, "&");
+    try { return JSON.parse(txt); } catch (e) { return null; }
+  }
+  window.onDataToUi = function (value) { var d = fromXml(value); if (d) gotData(d); };
+  window.onSendCommandError = function () { onFail(); };
+  window.onSubscribeToDataToUiError = function () {};
+  window.onVariable = function () {};
+  window.onSubscribeToVariableError = function () {};
+
+  function c4Send(command, params) {
+    try {
+      // async=false -> driver UIRequest(); reply comes back through onDataToUi
+      window.C4.sendCommand(command, JSON.stringify(params || {}), false, true);
+    } catch (e) { onFail(); }
+  }
+
+  function report(msg) {
+    try { if (hasC4()) window.C4.sendCommand("HATCH_LOG", JSON.stringify({ m: String(msg).substring(0, 400) }), false, true); }
+    catch (e) {}
+  }
+  window.onerror = function (msg, src, line, col) { report("JS error: " + msg + " @" + line + ":" + col); };
+  function layoutReport(tag) {
+    var g = $("sounds"), t = g.firstChild;
+    report(tag + " | " + (navigator.userAgent || "?").substring(0, 160) + " | view " + window.innerWidth + "x" +
+      window.innerHeight + " | tiles " + g.children.length + " | grid " + g.clientWidth + "x" + g.clientHeight +
+      " | tile " + (t ? t.clientWidth + "x" + t.clientHeight : "-") + " | icons " + (g.className.indexOf("noicons") < 0));
+  }
+  var firstData = true;
+
+  function gotData(d) {
+    lastData = Date.now(); failures = 0;
+    try { render(d); } catch (e) { report("render error: " + e.message); }
+    if (firstData) { firstData = false; setTimeout(function () { layoutReport("panel loaded"); }, 600); }
+  }
+
+  function onFail() {
+    failures++;
+    if (failures >= 2) { $("dot").className = "dot bad"; $("statusText").textContent = "Offline"; }
+  }
+
+  function cmd(a, v) {
+    var p = { a: a }; if (v !== undefined) p.v = String(v);
+    if (hasC4()) c4Send("HATCH_CMD", p);
+    else httpGet("/api/cmd", p, gotData);
+    setTimeout(poll, 1200);
+  }
+  function poll() {
+    if (hasC4()) {
+      c4Send("HATCH_STATE", {});
+      // no reply for a while -> show offline
+      if (lastData && Date.now() - lastData > 10000) { failures = 2; onFail(); }
+    } else {
+      httpGet("/api/state", {}, gotData);
+    }
+  }
+
+  function setSlider(el, val) {
+    el.value = val;
+    el.style.setProperty("--pct", val + "%");
+  }
+
+  // Control4's JSON encoder may emit Lua lists as {"1":..,"2":..}; normalize.
+  function arr(x) {
+    if (!x) return [];
+    if (Object.prototype.toString.call(x) === "[object Array]") return x;
+    if (typeof x !== "object") return [];
+    var keys = [], out = [];
+    for (var k in x) if (x.hasOwnProperty(k)) keys.push(k);
+    keys.sort(function (a, b) { return (parseFloat(a) || 0) - (parseFloat(b) || 0); });
+    for (var i = 0; i < keys.length; i++) out.push(x[keys[i]]);
+    return out;
+  }
+  var FALLBACK_SOUNDS = [
+    { id: "noise", label: "White noise" }, { id: "ocean", label: "Ocean" }, { id: "rain", label: "Rain" },
+    { id: "wind", label: "Wind" }, { id: "stream", label: "Stream" }, { id: "dryer", label: "Dryer" },
+    { id: "bird", label: "Birds" }, { id: "crickets", label: "Crickets" }, { id: "brahms", label: "Lullaby" },
+    { id: "twinkle", label: "Twinkle" }, { id: "rockabye", label: "Rock-a-bye" }, { id: "none", label: "No sound" }
+  ];
+
+  // ---------- render ----------
+  function render(s) {
+    if (!s) return;
+    s.sounds = arr(s.sounds); if (!s.sounds.length) s.sounds = FALLBACK_SOUNDS;
+    s.scenes = arr(s.scenes);
+    state = s;
+    if (s.rev === lastRev) return;
+    lastRev = s.rev;
+
+    $("title").textContent = s.title || "Hatch";
+    document.title = s.title || "Hatch";
+    $("dot").className = "dot " + (s.online ? "ok" : "bad");
+    $("app").className = "wrap" + (s.online ? "" : " offline");
+    $("statusText").textContent = s.online ? "Online" : "Offline";
+
+    // glow color follows the light color
+    var glow = s.gradient ? "#ffb066" : ("#" + s.color);
+    document.documentElement.style.setProperty("--glow", glow);
+
+    var p = $("power");
+    p.className = "power" + (s.power ? " on" : "");
+    var soundName = labelFor(s.sound);
+    $("heroState").textContent = s.power ? "On" : "Off";
+    $("heroSub").textContent = s.power
+      ? (s.sound === "none" ? "No sound" : soundName + " · " + s.volume + "%") +
+        (s.brightness > 0 ? " · Light " + s.brightness + "%" : " · Light off")
+      : "Tap to turn on";
+
+    var now = Date.now();
+    if (now > lockUntil.vol) { setSlider($("vol"), s.volume); $("volVal").textContent = s.volume + "%"; }
+    if (now > lockUntil.bri) { setSlider($("bri"), s.brightness); $("briVal").textContent = s.brightness + "%"; }
+
+    buildSounds(s.sounds || []);
+    var tiles = $("sounds").children;
+    for (var i = 0; i < tiles.length; i++) {
+      tiles[i].className = "tile" + (tiles[i].getAttribute("data-id") === s.sound ? " sel" : "");
+    }
+
+    var sws = $("swatches").children;
+    for (var j = 0; j < sws.length; j++) {
+      var c = sws[j].getAttribute("data-c");
+      var sel = s.gradient ? c === "gradient" : c === s.color;
+      sws[j].className = "sw" + (c === "gradient" ? " grad" : "") + (sel ? " sel" : "");
+    }
+
+    buildScenes(s.scenes || []);
+    if (!document.body.className) setTimeout(function () { document.body.className = "ready"; fit(); }, 50);
+    var d = new Date();
+    $("updated").textContent = "Updated " + d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+  }
+
+  function labelFor(id) {
+    var list = (state && arr(state.sounds)) || [];
+    for (var i = 0; i < list.length; i++) if (list[i].id === id) return list[i].label;
+    return id;
+  }
+
+  function buildSounds(list) {
+    if (soundsBuilt) return;
+    if (!list || !list.length) list = FALLBACK_SOUNDS;
+    soundsBuilt = true;
+    var html = "";
+    for (var i = 0; i < list.length; i++) {
+      html += '<button class="tile" data-id="' + list[i].id + '">' + icon(list[i].id) + "<span>" + list[i].label + "</span></button>";
+    }
+    $("sounds").innerHTML = html;
+    setTimeout(fit, 0);
+  }
+
+  function buildScenes(list) {
+    var key = list.join("|");
+    if (key === scenesKey) return;
+    scenesKey = key;
+    $("sceneCard").style.display = list.length ? "" : "none";
+    var html = "";
+    for (var i = 0; i < list.length; i++) {
+      html += '<button class="scene" data-scene="' + list[i] + '">' + list[i].replace(/[-_]/g, " ") + "</button>";
+    }
+    $("scenes").innerHTML = html;
+  }
+
+  function buildSwatches() {
+    var html = "";
+    for (var i = 0; i < COLORS.length; i++) {
+      var c = COLORS[i][0];
+      html += '<button class="sw' + (c === "gradient" ? " grad" : "") + '" data-c="' + c + '" title="' + COLORS[i][1] +
+        '" style="' + (c === "gradient" ? "" : "background:#" + c) + '"></button>';
+    }
+    $("swatches").innerHTML = html;
+  }
+
+  // ---------- events ----------
+  function closest(el, attr) {
+    while (el && el !== document) { if (el.getAttribute && el.getAttribute(attr) !== null) return el; el = el.parentNode; }
+    return null;
+  }
+
+  function bindSlider(id, action, valId) {
+    var el = $(id), t = null, lockKey = id;
+    function send() { t = null; cmd(action, el.value); }
+    el.addEventListener("input", function () {
+      lockUntil[lockKey] = Date.now() + 2500;
+      el.style.setProperty("--pct", el.value + "%");
+      $(valId).textContent = el.value + "%";
+      if (!t) t = setTimeout(send, 300);           // throttle while dragging
+    });
+    el.addEventListener("change", function () {
+      lockUntil[lockKey] = Date.now() + 2500;
+      if (t) { clearTimeout(t); t = null; }
+      cmd(action, el.value);
+    });
+  }
+
+  function bump(id, action, valId, delta) {
+    var el = $(id);
+    var v = Math.max(0, Math.min(100, parseInt(el.value, 10) + delta));
+    lockUntil[id] = Date.now() + 2500;
+    setSlider(el, v); $(valId).textContent = v + "%";
+    cmd(action, v);
+  }
+
+  $("power").addEventListener("click", function () {
+    var on = !(state && state.power);
+    $("power").className = "power" + (on ? " on" : "");      // optimistic
+    cmd("power", on ? "on" : "off");
+  });
+  bindSlider("vol", "volume", "volVal");
+  bindSlider("bri", "brightness", "briVal");
+  $("volDown").addEventListener("click", function () { bump("vol", "volume", "volVal", -10); });
+  $("volUp").addEventListener("click", function () { bump("vol", "volume", "volVal", 10); });
+  $("briDown").addEventListener("click", function () { bump("bri", "brightness", "briVal", -10); });
+  $("briUp").addEventListener("click", function () { bump("bri", "brightness", "briVal", 10); });
+
+  $("sounds").addEventListener("click", function (e) {
+    var t = closest(e.target, "data-id"); if (!t) return;
+    var tiles = $("sounds").children;
+    for (var i = 0; i < tiles.length; i++) tiles[i].className = "tile" + (tiles[i] === t ? " sel" : "");
+    cmd("sound", t.getAttribute("data-id"));
+  });
+  $("swatches").addEventListener("click", function (e) {
+    var t = closest(e.target, "data-c"); if (!t) return;
+    cmd("color", t.getAttribute("data-c"));
+  });
+  $("scenes").addEventListener("click", function (e) {
+    var t = closest(e.target, "data-scene"); if (!t) return;
+    t.className = "scene busy"; setTimeout(function () { t.className = "scene"; }, 1500);
+    cmd("scene", t.getAttribute("data-scene"));
+  });
+
+  // ---------- fit to screen ----------
+  function sizeIcons() {
+    var grid = $("sounds"), t = grid.firstChild;
+    if (!t) return;
+    grid.className = "grid";                        // measure with icons shown
+    var h = t.clientHeight, w = t.clientWidth;
+    var room = Math.min(h - 20, w * 0.5);           // leave space for the label
+    if (room < 12) { grid.className = "grid noicons"; return; }
+    grid.style.setProperty("--ico", Math.round(Math.max(14, Math.min(40, room * 0.8))) + "px");
+  }
+
+  function fit() {
+    document.documentElement.style.setProperty("--vh", window.innerHeight + "px");
+    sizeIcons();
+    var b = document.body;
+    b.setAttribute("data-fit", document.documentElement.scrollHeight + "/" + window.innerHeight);
+  }
+  window.addEventListener("resize", fit);
+  window.addEventListener("orientationchange", function () { setTimeout(fit, 250); });
+  fit();
+
+  // ---------- start ----------
+  buildSwatches();
+  buildSounds(FALLBACK_SOUNDS);
+  function start() {
+    if (hasC4()) { try { window.C4.subscribeToDataToUi(true); } catch (e) {} }
+    poll();
+    pollTimer = setInterval(function () { if (!document.hidden) poll(); }, hasC4() ? 3000 : 2000);
+  }
+  // Navigator may inject window.C4 just after load
+  var tries = 0;
+  (function waitForApi() {
+    if (hasC4() || KEY || tries++ > 20) start(); else setTimeout(waitForApi, 100);
+  })();
+  document.addEventListener("visibilitychange", function () { if (!document.hidden) poll(); });
+})();
+</script>
+</body>
+</html>
