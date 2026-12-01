@@ -29,6 +29,7 @@ async def fake_btmgmt(*args, timeout=5.0):
     addr, t = args[-1], args[args.index("-t") + 1]
     if BTMGMT_MODE["m"] == "denied": return "Unable to get connection info. status 0x14 (Permission Denied)\n"
     if BTMGMT_MODE["m"] == "missing": return ""
+    if BTMGMT_MODE["m"] == "hang": return "__TIMEOUT__"
     if t != "2": return "Get Connection Information for %s failed: Not Connected\n" % addr   # wrong type
     return f"Connection Information for {addr} (LE Random)\n\tRSSI {RSSI[addr]}\tTX power 8\tmaximum TX power 10\n"
 dev.btmgmt = fake_btmgmt
@@ -65,7 +66,7 @@ def timed(c, method, path):
 
 with TestClient(app) as c:
     time.sleep(4.5)                                    # keep-alive connects both units in the background
-    h = c.get("/health").json()["devices"]
+    h = c.get("/health", headers=H).json()["devices"]
     assert h["nursery"]["connected"] and h["big-girl-room"]["connected"], h
     assert ("disconnect", N) in BTCTL and N not in STALE          # leftover link released at start-up
     print("stale BlueZ link at start-up:   released, unit connected")
@@ -80,7 +81,7 @@ with TestClient(app) as c:
 
     # link drops -> keep-alive reconnects on its own
     CLIENTS[N].drop(); time.sleep(3)
-    assert c.get("/health").json()["devices"]["nursery"]["connected"] and CONNECTS[N] == 2
+    assert c.get("/health", headers=H).json()["devices"]["nursery"]["connected"] and CONNECTS[N] == 2
     r, t = timed(c, "POST", "/nursery/power/off"); assert r.status_code == 200 and t < 0.5
     print(f"after auto-reconnect:           {t*1000:5.0f} ms")
 
@@ -111,18 +112,22 @@ with TestClient(app) as c:
     assert r.status_code == 200 and t < 0.5
     CLIENTS[N].drop(); STALE.add(N); BTCTL.clear()
     time.sleep(8)
-    assert c.get("/health").json()["devices"]["nursery"]["connected"], c.get("/health").json()
+    assert c.get("/health", headers=H).json()["devices"]["nursery"]["connected"], c.get("/health", headers=H).json()
     assert ("disconnect", N) in BTCTL
     print("stale link mid-run:             released after a failed attempt, reconnected")
     # live signal strength while connected (no scan)
-    sig = c.get("/signal").json()
+    sig = c.get("/signal", headers=H).json()
     print("signal while running:          ", {k: (v["rssi"], v["quality"]) for k, v in sig.items()})
     assert sig["nursery"]["rssi"] == -61 and sig["nursery"]["quality"] == "good"
     assert sig["big-girl-room"]["rssi"] == -84 and sig["big-girl-room"]["quality"] == "fair"
-    RSSI[N] = -70; assert c.get("/signal").json()["nursery"]["rssi"] == -70      # fresh each call
-    assert c.get("/health").json()["devices"]["nursery"]["rssi"] is not None
-    BTMGMT_MODE["m"] = "denied"; s2 = c.get("/signal").json()["nursery"]
-    assert s2["rssi"] is None and "CAP_NET_ADMIN" in s2["note"], s2
-    BTMGMT_MODE["m"] = "missing"; assert c.get("/signal").json()["nursery"]["note"] == "btmgmt unavailable"
-    BTMGMT_MODE["m"] = "ok"
+    RSSI[N] = -70; assert c.get("/signal", headers=H).json()["nursery"]["rssi"] == -70      # fresh each call
+    assert c.get("/health", headers=H).json()["devices"]["nursery"]["rssi"] is not None
+    BTMGMT_MODE["m"] = "denied"; s2 = c.get("/signal", headers=H).json()["nursery"]
+    assert s2["rssi"] == -70 and "CAP_NET_ADMIN" in s2["note"], s2            # last good value kept + reason
+    BTMGMT_MODE["m"] = "missing"; assert c.get("/signal", headers=H).json()["nursery"]["note"] == "btmgmt unavailable"
+    BTMGMT_MODE["m"] = "hang"
+    t0 = time.perf_counter(); s3 = c.get("/signal", headers=H).json()["nursery"]; dt = time.perf_counter() - t0
+    print(f"signal with btmgmt hanging:     {dt*1000:5.0f} ms  -> rssi {s3['rssi']} ({s3['note']})")
+    assert dt < 1 and s3["rssi"] == -70 and s3["note"] == "btmgmt timed out"
+    BTMGMT_MODE["m"] = "ok"; assert c.get("/signal", headers=H).json()["nursery"]["note"] is None
 print("LATENCY OK")

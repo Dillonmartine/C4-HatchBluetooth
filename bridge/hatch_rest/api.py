@@ -17,6 +17,7 @@ Multi-device target  -> returns {"name": state | {"error": ...}, ...}
 from __future__ import annotations
 
 import asyncio
+import os
 import logging
 import secrets
 from contextlib import asynccontextmanager
@@ -148,7 +149,12 @@ async def lifespan(_app: FastAPI):
     await asyncio.gather(*(h.close() for h in hatches.values()), return_exceptions=True)
 
 
-app = FastAPI(title="Hatch Rest Bridge", version="2.0.0", lifespan=lifespan)
+# Interactive API docs (/docs, /openapi.json) are off unless HATCH_DOCS=true,
+# so nothing on the bridge is reachable without the token by default.
+_DOCS = os.environ.get("HATCH_DOCS", "").lower() in ("1", "true", "yes", "on")
+app = FastAPI(title="Hatch Rest Bridge", version="2.1.0", lifespan=lifespan,
+              docs_url="/docs" if _DOCS else None, redoc_url=None,
+              openapi_url="/openapi.json" if _DOCS else None)
 
 
 @app.exception_handler(ConnectionError)
@@ -163,7 +169,7 @@ async def _rt_err(_req, exc):
 
 # ---------------- global (declared before /{target} routes) ----------------
 
-@app.get("/health")
+@app.get("/health", dependencies=[Depends(auth)])
 async def health():
     return {"ok": True, "devices": {
         n: {"address": h.address, "label": settings.devices[n].label,
@@ -174,11 +180,18 @@ async def health():
         for n, h in hatches.items()}}
 
 
-@app.get("/signal")
+@app.get("/signal", dependencies=[Depends(auth)])
 async def signal(fresh: bool = True):
     """Live signal strength of each connected unit (no Bluetooth scan needed)."""
     if fresh:
-        await asyncio.gather(*(h.refresh_rssi() for h in hatches.values()), return_exceptions=True)
+        # never let a slow btmgmt hold the response; fall back to the last reading
+        try:
+            await asyncio.wait_for(
+                asyncio.gather(*(h.refresh_rssi() for h in hatches.values()), return_exceptions=True),
+                timeout=4)
+        except asyncio.TimeoutError:
+            for h in hatches.values():
+                h.rssi_note = h.rssi_note or "reading timed out"
     return {n: {"label": settings.devices[n].label, **h.signal()} for n, h in hatches.items()}
 
 

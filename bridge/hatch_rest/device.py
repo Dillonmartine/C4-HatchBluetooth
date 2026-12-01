@@ -21,6 +21,7 @@ import asyncio
 import logging
 import os
 import re
+import signal
 import time
 from dataclasses import asdict, dataclass
 from enum import IntEnum
@@ -90,16 +91,42 @@ def parse_feedback(raw: bytes) -> State:
     )
 
 
-async def bluetoothctl(*args: str, timeout: float = 8.0) -> str:
-    """Run a bluetoothctl command and return its output ('' on any failure)."""
+async def _run_tool(cmd: str, args: tuple, timeout: float) -> str:
+    """Run a Bluetooth CLI tool non-interactively. Never inherits stdin (the
+    interactive tools can wait on it) and always kills the process on timeout,
+    so a stuck call can't pile up. Returns '' on any failure."""
+    proc = None
     try:
         proc = await asyncio.create_subprocess_exec(
-            "bluetoothctl", *args, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.STDOUT)
+            cmd, *args, stdin=asyncio.subprocess.DEVNULL,
+            stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.STDOUT,
+            start_new_session=True)          # own process group, so we can kill all of it
         out, _ = await asyncio.wait_for(proc.communicate(), timeout=timeout)
         return out.decode(errors="replace")
-    except Exception as e:  # missing binary, timeout, permissions
-        log.debug("bluetoothctl %s failed: %s", " ".join(args), e)
+    except asyncio.TimeoutError:
+        log.debug("%s %s timed out after %ss", cmd, " ".join(args), timeout)
+        return "__TIMEOUT__"
+    except Exception as e:  # missing binary, permissions
+        log.debug("%s %s failed: %s", cmd, " ".join(args), e)
         return ""
+    finally:
+        if proc is not None and proc.returncode is None:
+            try:
+                os.killpg(proc.pid, signal.SIGKILL)
+            except Exception:
+                try:
+                    proc.kill()
+                except Exception:
+                    pass
+            try:
+                await asyncio.wait_for(proc.wait(), timeout=2)
+            except Exception:
+                pass
+
+
+async def bluetoothctl(*args: str, timeout: float = 8.0) -> str:
+    out = await _run_tool("bluetoothctl", args, timeout)
+    return "" if out == "__TIMEOUT__" else out
 
 
 async def release_stale(address: str, name: str = "") -> bool:
@@ -116,16 +143,9 @@ async def release_stale(address: str, name: str = "") -> bool:
     return True
 
 
-async def btmgmt(*args: str, timeout: float = 5.0) -> str:
-    """Run a btmgmt command and return its output ('' on any failure)."""
-    try:
-        proc = await asyncio.create_subprocess_exec(
-            "btmgmt", *args, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.STDOUT)
-        out, _ = await asyncio.wait_for(proc.communicate(), timeout=timeout)
-        return out.decode(errors="replace")
-    except Exception as e:
-        log.debug("btmgmt %s failed: %s", " ".join(args), e)
-        return ""
+async def btmgmt(*args: str, timeout: float = 3.0) -> str:
+    """Run btmgmt; returns its output, '' on failure, or '__TIMEOUT__'."""
+    return await _run_tool("btmgmt", args, timeout)
 
 
 _RSSI_RE = re.compile(r"RSSI\s*[:=]?\s*(-?\d+)", re.I)
@@ -150,6 +170,8 @@ async def link_rssi(address: str) -> tuple[int | None, str | None]:
     last = ""
     for t in types:
         out = await btmgmt(*index, "conn-info", "-t", t, address)
+        if out == "__TIMEOUT__":
+            return None, "btmgmt timed out"          # don't try the other type; it would hang too
         m = _RSSI_RE.search(out)
         if m:
             return int(m.group(1)), None
@@ -354,14 +376,19 @@ class HatchRest:
         if not self.connected:
             self.rssi, self.rssi_note = None, "not connected"
             return None
-        self.rssi, self.rssi_note = await link_rssi(self.address)
-        self.rssi_at = time.monotonic()
+        rssi, note = await link_rssi(self.address)
+        if rssi is not None:
+            self.rssi, self.rssi_note, self.rssi_at = rssi, None, time.monotonic()
+        else:
+            self.rssi_note = note        # keep the last good reading; rssi_age_s shows how old
+            if not self.rssi_at:
+                self.rssi = None
         return self.rssi
 
     def signal(self) -> dict:
         age = round(time.monotonic() - self.rssi_at) if self.rssi_at else None
         return {"connected": self.connected, "rssi": self.rssi, "rssi_age_s": age,
-                "quality": _quality(self.rssi), "note": None if self.rssi is not None else self.rssi_note}
+                "quality": _quality(self.rssi), "note": self.rssi_note}
 
     @property
     def connected(self) -> bool:

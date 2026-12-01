@@ -51,7 +51,13 @@ for h in api.hatches.values(): h.retries = 1
 T = {"token": "secret"}
 N, B = "AA:BB:CC:DD:EE:01", "AA:BB:CC:DD:EE:02"
 with TestClient(app) as c:
-    h = c.get("/health").json(); assert set(h["devices"]) == {"nursery", "big-girl-room"}
+    # everything is behind the token, including /health, /signal and the docs
+    for path in ("/health", "/signal", "/devices", "/nursery/status"):
+        assert c.get(path).status_code == 401, path
+    assert c.get("/health", params={"token": "nope"}).status_code == 401
+    for path in ("/docs", "/openapi.json", "/redoc"):
+        assert c.get(path).status_code == 404, path
+    h = c.get("/health", params=T).json(); assert set(h["devices"]) == {"nursery", "big-girl-room"}
     assert c.get("/nursery/status").status_code == 401
     assert c.get("/devices", params=T).json()["nursery"]["address"] == N
 

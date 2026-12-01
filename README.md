@@ -102,10 +102,10 @@ The Gen 1 Hatch has a **single power switch** for both light and sound. Both dri
 
 ## Bridge API (summary)
 
-Routes are `/{target}/<action>`. `target` is a device name, a comma list such as `nursery,big-girl-room`, or `all`. Auth is `?token=…` or `Authorization: Bearer …`. Volume and brightness are in percent.
+Routes are `/{target}/<action>`. `target` is a device name, a comma list such as `nursery,big-girl-room`, or `all`. **Every endpoint requires the token**, sent as `?token=…` or `Authorization: Bearer …`. The interactive API docs are off unless `HATCH_DOCS=true`. Volume and brightness are in percent.
 
 ```
-GET  /health                    GET  /{t}/status[?cached=true]
+GET  /health   GET /signal      GET  /{t}/status[?cached=true]
      /{t}/power/on|off|toggle        /{t}/sound/{name}
      /{t}/volume/{0-100}|up|down     /{t}/brightness/{0-100}
      /{t}/color/{hex}|gradient       /{t}/scene/{name}

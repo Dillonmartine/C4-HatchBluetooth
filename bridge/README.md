@@ -53,11 +53,11 @@ URLs are `/{target}/<action>`, where `target` is one of:
 - a comma list: `/nursery,big-girl-room/...`
 - `all`: `/all/...`
 
-Auth: `?token=…`, `Authorization: Bearer …`, or `X-API-Key: …`. Action endpoints accept **GET or POST**. Volume and brightness are **percent**.
+**Every endpoint requires the token**, including `/health` and `/signal`. Send it as `?token=…`, `Authorization: Bearer …`, or `X-API-Key: …`. Action endpoints accept **GET or POST**. Volume and brightness are **percent**.
 
 | Endpoint | What it does |
 |---|---|
-| `GET /health` | No auth. Lists devices plus last-known state |
+| `GET /health` | Lists devices, connection status, signal and last-known state |
 | `GET /devices` `GET /scenes` `GET /sounds` | Config info (`/scenes` shows each device's effective merged scenes) |
 | `GET /{t}/status[?cached=true]` | Read state |
 | `/{t}/identify` | Blink the light to find which unit is which |
@@ -68,7 +68,7 @@ Auth: `?token=…`, `Authorization: Bearer …`, or `X-API-Key: …`. Action end
 | `/{t}/brightness/{0-100}` `/{t}/light/off` | Light level (keeps the current color) |
 | `/{t}/scene/{name}` | Apply a scene in one Bluetooth session per unit |
 | `POST /{t}/state` | JSON `{"power":true,"sound":"noise","volume":35,"color":"ff6a00","brightness":10}` |
-| `GET /docs` | Swagger UI |
+| `GET /docs` | Swagger UI. Off by default; set `HATCH_DOCS=true` to enable |
 
 **Responses:**
 - A single device returns its state.
@@ -86,8 +86,8 @@ See the [top-level README](../README.md#control4-drivers) for the Control4 drive
 
 ## Signal strength (while running)
 ```bash
-curl -s http://<pi>:8080/signal
-# {"charlotte": {"connected": true, "rssi": -80, "quality": "fair", ...}, "ariana": {...}}
+curl -s -H "Authorization: Bearer $TOKEN" http://<pi>:8080/signal
+# {"nursery": {"connected": true, "rssi": -72, "quality": "good", ...}, "big-girl-room": {...}}
 ```
 - **How it's read:** from the live link using the kernel's Bluetooth management interface (`btmgmt conn-info`), so it works while the bridge is connected. A scan can't see a connected Hatch.
 - **Where it shows:** `/health` also shows each unit's last `rssi`. The keep-alive refreshes it every `HATCH_KEEPALIVE_INTERVAL` seconds.
