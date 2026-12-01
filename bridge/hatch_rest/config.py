@@ -26,7 +26,11 @@ class Settings:
     port: int = 8080
     token: str | None = None
     idle_disconnect: float = 5.0
-    connect_timeout: float = 15.0
+    connect_timeout: float = 10.0
+    keep_connected: bool = True
+    op_deadline: float = 25.0
+    cooldown: float = 5.0
+    keepalive_interval: float = 30.0
     volume_step: int = 10
     poll_interval: float = 0.0
     config_file: Path = Path("/etc/hatch-rest/config.yaml")
@@ -92,7 +96,11 @@ def load_settings() -> Settings:
         port=int(_env("HATCH_PORT", 8080)),
         token=_env("HATCH_TOKEN"),
         idle_disconnect=float(_env("HATCH_IDLE_DISCONNECT", 5)),
-        connect_timeout=float(_env("HATCH_CONNECT_TIMEOUT", 15)),
+        connect_timeout=float(_env("HATCH_CONNECT_TIMEOUT", 10)),
+        keep_connected=str(_env("HATCH_KEEP_CONNECTED", "true")).lower() in ("1", "true", "yes", "on"),
+        op_deadline=float(_env("HATCH_OP_DEADLINE", 25)),
+        cooldown=float(_env("HATCH_COOLDOWN", 5)),
+        keepalive_interval=float(_env("HATCH_KEEPALIVE_INTERVAL", 30)),
         volume_step=int(_env("HATCH_VOLUME_STEP", 10)),
         poll_interval=float(_env("HATCH_POLL_INTERVAL", 0)),
         config_file=Path(_env("HATCH_CONFIG_FILE", "/etc/hatch-rest/config.yaml")),

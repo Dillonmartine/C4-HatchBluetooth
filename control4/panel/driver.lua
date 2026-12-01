@@ -19,7 +19,7 @@
   The page never sees the bridge token.
 ]]
 
-DRIVER_VERSION = "4.0.1"
+DRIVER_VERSION = "4.0.3"
 PROXY          = 5001
 PKG_DEFAULT    = "hatch_rest_panel"
 PORT_BASE      = 18000
@@ -343,8 +343,10 @@ local function panelPort()
 end
 
 -- What Navigator opens: resolved by Navigator through its own controller connection.
+-- ?d= tells the page which driver it belongs to: SendDataToUI pushes from every
+-- Hatch driver reach every open panel, so the page filters on this id.
 local function webviewUrl()
-  return string.format("controller://driver/%s/ui/index.html", packageName())
+  return string.format("controller://driver/%s/ui/index.html?d=%s", packageName(), tostring(C4:GetDeviceID()))
 end
 
 -- LAN-only link for testing the page in a desktop browser.
@@ -383,6 +385,7 @@ local function stateJson()
     title = (ok and n and n ~= "") and n or "Hatch"
   end
   return C4:JsonEncode({
+    dev = tostring(C4:GetDeviceID()),
     rev = g.rev, title = title,
     online = g.online == true,
     power = g.power, brightness = round(g.brightness),
@@ -469,7 +472,12 @@ end
 
 -- Called by Navigator when the page does window.C4.sendCommand(cmd, params, false, true).
 -- The returned XML is delivered to the page's window.onDataToUi().
+local seenUI = {}
 function UIRequest(strCommand, tParams)
+  if not seenUI[strCommand] then
+    seenUI[strCommand] = true
+    print("[Hatch] panel request via Navigator: " .. tostring(strCommand) .. " (params type " .. type(tParams) .. ")")
+  end
   local ok, ret = pcall(function()
     if strCommand == "HATCH_STATE" then
       return stateXml()

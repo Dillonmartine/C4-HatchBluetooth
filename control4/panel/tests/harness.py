@@ -13,7 +13,7 @@ sys.path.insert(0, str(BRIDGE))
 
 cfg = pathlib.Path(tempfile.mkdtemp()) / "config.yaml"
 cfg.write_text((BRIDGE / "config.example.yaml").read_text())
-os.environ.update(HATCH_TOKEN="secret", HATCH_CONFIG_FILE=str(cfg), HATCH_IDLE_DISCONNECT="0")
+os.environ.update(HATCH_COOLDOWN="0", HATCH_TOKEN="secret", HATCH_CONFIG_FILE=str(cfg), HATCH_IDLE_DISCONNECT="0")
 
 import hatch_rest.device as dev
 def blank(): return bytearray(b"\0"*5+b"C"+bytes([255,106,0,40])+b"S"+bytes([3,90])+b"P"+bytes([0xC0])+b"\0")

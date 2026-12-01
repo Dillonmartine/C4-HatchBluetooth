@@ -37,6 +37,10 @@ hatches: dict[str, HatchRest] = {
         name=name,
         idle_disconnect=settings.idle_disconnect,
         connect_timeout=settings.connect_timeout,
+        keep_connected=settings.keep_connected,
+        op_deadline=settings.op_deadline,
+        cooldown=settings.cooldown,
+        keepalive_interval=settings.keepalive_interval,
     )
     for name, cfg in settings.devices.items()
 }
@@ -136,6 +140,8 @@ async def _poller():
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     task = asyncio.create_task(_poller()) if settings.poll_interval > 0 and hatches else None
+    for h in hatches.values():
+        h.start()          # keep-alive connections (if HATCH_KEEP_CONNECTED)
     yield
     if task:
         task.cancel()
@@ -161,6 +167,7 @@ async def _rt_err(_req, exc):
 async def health():
     return {"ok": True, "devices": {
         n: {"address": h.address, "label": settings.devices[n].label,
+            "connected": h.connected,
             "cached_state": h.last_state.to_dict() if h.last_state else None,
             "last_error": h.last_error}
         for n, h in hatches.items()}}

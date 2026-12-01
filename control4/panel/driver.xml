@@ -6,7 +6,7 @@
   <model>Rest (Gen 1) via Pi Bridge</model>
   <created>11/29/2026 10:00</created>
   <modified>11/29/2026 10:00</modified>
-  <version>401</version>
+  <version>403</version>
   <control>lua_gen</control>
   <controlmethod>IP</controlmethod>
   <driver>DriverWorks</driver>
@@ -63,7 +63,7 @@
     <documentation file="www/documentation.html" />
 
     <properties>
-      <property><name>Driver Version</name><type>STRING</type><readonly>true</readonly><default>4.0.1</default></property>
+      <property><name>Driver Version</name><type>STRING</type><readonly>true</readonly><default>4.0.3</default></property>
       <property><name>Status</name><type>STRING</type><readonly>true</readonly><default>Not configured</default></property>
 
       <property><name>Bridge IP Address</name><type>STRING</type><readonly>false</readonly><default></default></property>

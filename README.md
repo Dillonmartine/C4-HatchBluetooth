@@ -25,12 +25,13 @@ Control4 Navigator ──▶ Control4 controller (driver) ──HTTP──▶ Ra
 
 **Hardware:**
 - Any Pi with working Bluetooth. A Zero 2 W is plenty, and a USB Bluetooth dongle works too.
-- Raspberry Pi OS Bookworm or later.
+- Raspberry Pi OS, 32- or 64-bit, Bookworm or later. ARMv6 boards (original Pi Zero W, Pi 1) aren't supported, because a dependency has no prebuilt package for them.
+- Place the Pi within about 10 m of the Hatch units.
 
 **Install:**
 ```bash
-scp -r bridge <user>@<pi-address>:~/hatch-bridge
-ssh <user>@<pi-address>
+scp -r bridge pi@<pi-address>:~/hatch-bridge
+ssh pi@<pi-address>
 cd hatch-bridge && sudo ./install.sh
 ```
 Close the Hatch app on every phone first. Each unit allows only one Bluetooth connection, so the Pi can't find a unit while an app holds it.
@@ -43,11 +44,13 @@ Close the Hatch app on every phone first. Each unit allows only one Bluetooth co
 - starts the `hatch-rest` service
 
 **Name your units:**
-1. Run `curl "http://<pi-adress>:8080/hatch1/identify?token=<TOKEN>"`. That unit blinks.
+1. Run `curl "http://<pi>:8080/hatch1/identify?token=<TOKEN>"`. That unit blinks.
 2. Rename it in `config.yaml`, e.g. `nursery`.
 3. Run `sudo systemctl restart hatch-rest`.
 
-Full details are in [`bridge/README.md`](bridge/README.md): API, scenes, troubleshooting and Bluetooth notes.
+By default the bridge **stays connected** to each Hatch, so commands are near-instant (~0.1–0.2 s). The catch is that the Hatch phone app can't connect while the bridge holds a unit. Set `HATCH_KEEP_CONNECTED=false` if you still need the app.
+
+Full details are in [`bridge/README.md`](bridge/README.md): API, scenes, speed settings, troubleshooting and Bluetooth range.
 
 ### 2. Control4 drivers
 
@@ -118,6 +121,7 @@ Tests run on any machine, with no Pi, Bluetooth or Control4 hardware needed:
 ```bash
 pip install -r bridge/requirements.txt httpx lupa pillow
 python bridge/tests/test_api.py                   # bridge API with two simulated Hatch units
+python bridge/tests/test_latency.py               # stay-connected speed, fail-fast, auto-reconnect
 python control4/light/tests/test_driver.py        # light driver Lua (Lua 5.1) against the real bridge
 python control4/panel/tests/test_panel.py         # panel driver Lua: UIRequest bridge, HTTP API, programming
 python control4/panel/tests/bridge_check.py       # panel page in headless Chrome via a simulated window.C4
@@ -132,7 +136,10 @@ The Chrome-based checks use `google-chrome` by default. Set `CHROME=/path/to/chr
 - **Gen 1 Hatch only.** Wi-Fi Hatch models aren't supported.
 - **Local-network bridge.** The Pi and the Control4 controller must reach each other.
 - **Bluetooth.** The Hatch accepts one Bluetooth connection at a time, so the bridge can't reach a unit while the Hatch phone app is connected to it.
-- Set **Debug Mode** to On and check the Lua output if something doesn't behave.
+- **Not yet confirmed on hardware.**
+  - The panel's WebView details (tile messages, the `controller://` URL and Navigator's JavaScript bridge) follow how other public drivers use them, not official Control4 documentation.
+  - The light driver's Extras setup XML follows the documented Extras state format, but hasn't been verified against the official schema.
+  - Set **Debug Mode** to On and check the Lua output if something doesn't behave.
 
 ## Credits
 

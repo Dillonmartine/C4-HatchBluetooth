@@ -12,13 +12,13 @@ port = 18000 + (1234 % 1000)
 assert port in SERVERS, SERVERS
 url = last("URL_CHANGED")["url"]
 key = from_lua(G.PersistData)["panelKey"]
-assert url == "controller://driver/hatch_rest_panel/ui/index.html", url          # no LAN IP
-assert PROPS["Panel Test URL"] == f"http://127.0.0.1/driver/hatch_rest_panel/ui/index.html?p={port}&k={key}&v=4.0.1"
+assert url == "controller://driver/hatch_rest_panel/ui/index.html?d=1234", url   # no LAN IP
+assert PROPS["Panel Test URL"] == f"http://127.0.0.1/driver/hatch_rest_panel/ui/index.html?p={port}&k={key}&v=4.0.3"
 assert len(key) == 24
 
 # --- Navigator JS bridge (UIRequest / SendDataToUI): the remote-capable path
 x = ui("HATCH_STATE")
-st0 = ui_json(x); assert st0 and st0["online"] and st0["sound"] == "noise" and "status" not in st0, x
+st0 = ui_json(x); assert st0 and st0["dev"] == "1234" and st0["online"] and st0["sound"] == "noise" and "status" not in st0, x
 UI_PUSH.clear()
 x = ui("HATCH_CMD", {"a": "volume", "v": "52"})                        # params as a table
 assert ui_json(x)["volume"] == 52 and hatch()["volume_pct"] == 52
@@ -121,7 +121,7 @@ SERVERS[19556] = "someone-else"; prop("Test Port", "19556")
 assert "unavailable" in PROPS["Status"]
 prop("Test Port", "0"); assert port in SERVERS
 prop("Controller IP Override", "192.168.1.10"); assert PROPS["Panel Test URL"].startswith("http://192.168.1.10/driver/")
-assert last("URL_CHANGED")["url"] == "controller://driver/hatch_rest_panel/ui/index.html"
+assert last("URL_CHANGED")["url"] == "controller://driver/hatch_rest_panel/ui/index.html?d=1234"
 prop("Panel Title", "Girls' Room"); assert json.loads(get("/api/state", k=key)[2])["title"] == "Girls' Room"
 
 # --- offline / errors surface in state

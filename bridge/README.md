@@ -10,7 +10,7 @@ Control4 / HA / curl ──HTTP──▶ Pi (hatch-rest) ──BLE──▶ Hatc
 ```
 
 ## Hardware
-- Any Pi with onboard Bluetooth (Zero 2 W, 3B+, 4, 5) on Raspberry Pi OS Bookworm or later.
+- Any Pi with onboard Bluetooth (Zero 2 W, 3B+, 4, 5) on Raspberry Pi OS (32- or 64-bit) Bookworm or later. Not ARMv6 boards like the original Pi Zero W or Pi 1.
 - **Range:** the Pi needs a decent signal to *every* unit, roughly 10 m through a wall or two. If the two rooms are far apart, run a second Pi with the same app (see "Rooms far apart" below).
 
 ## Install
@@ -83,6 +83,18 @@ curl -X POST -H "Authorization: Bearer $TOKEN" "$PI/big-girl-room/power/off"
 
 ## Control4
 See the [top-level README](../README.md#control4-drivers) for the Control4 drivers in `control4/`. The bridge's own URL API (below) also works with any generic HTTP driver.
+
+## Speed: stay-connected mode
+By default (`HATCH_KEEP_CONNECTED=true`), the bridge **holds each Hatch's Bluetooth link open** and reconnects on its own if it drops. A command is then a single write, about 0.1–0.2 s, instead of a scan and connect that takes several seconds.
+
+The link is also checked every `HATCH_KEEPALIVE_INTERVAL` seconds, which keeps the cached state fresh. So Control4's *Cached* polling also notices changes made with the Hatch's own button.
+
+**Trade-off:** each Hatch accepts one Bluetooth connection, so **the Hatch phone app can't connect** to a unit while the bridge holds it. If you still use the app, set `HATCH_KEEP_CONNECTED=false`. The bridge then connects per command, which is slower.
+
+**An unreachable unit never hangs requests:**
+- A request gives up after at most `HATCH_OP_DEADLINE` seconds (default 25) with a clear 503.
+- For the next `HATCH_COOLDOWN` seconds (default 5), requests for that unit fail immediately while it keeps retrying in the background.
+- A connected neighbour is never held up by a dead unit.
 
 ## Behavior notes
 - **Multiple units:** each one gets its own connection. Connection *setup* takes turns, because BlueZ errors on simultaneous connects. After that, commands to both run in parallel. An `/all/...` call usually takes a second or two.

@@ -1,0 +1,87 @@
+"""Stay-connected latency + fail-fast behaviour, with simulated Bluetooth delays."""
+import os, sys, pathlib, tempfile, asyncio, time
+from concurrent.futures import ThreadPoolExecutor
+ROOT = pathlib.Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+cfg = pathlib.Path(tempfile.mkdtemp()) / "config.yaml"
+cfg.write_text((ROOT / "config.example.yaml").read_text())
+os.environ.update(HATCH_TOKEN="secret", HATCH_CONFIG_FILE=str(cfg), HATCH_KEEP_CONNECTED="true",
+                  HATCH_OP_DEADLINE="4", HATCH_CONNECT_TIMEOUT="2", HATCH_COOLDOWN="2", HATCH_KEEPALIVE_INTERVAL="0.3")
+import hatch_rest.device as dev
+
+SCAN_S, CONNECT_S, WRITE_S = 0.8, 0.8, 0.02          # realistic-ish costs
+def blank(): return bytearray(b"\0"*5+b"C"+bytes([255,0,0,100])+b"S"+bytes([3,50])+b"P"+bytes([0xC0])+b"\0")
+N, B = "AA:BB:CC:DD:EE:01", "AA:BB:CC:DD:EE:02"
+STATE = {N: blank(), B: blank()}
+HANG, CONNECTS, CLIENTS = set(), {N: 0, B: 0}, {}
+class FakeClient:
+    def __init__(s, d, disconnected_callback=None, timeout=10, **k):
+        s.a = d.address; s.is_connected = False; s.cb = disconnected_callback; s.timeout = timeout; CLIENTS[s.a] = s
+    async def connect(s):
+        if s.a in HANG:                                # like real BLE: give up after the connect timeout
+            await asyncio.sleep(s.timeout); raise asyncio.TimeoutError("connect timed out")
+        await asyncio.sleep(CONNECT_S); s.is_connected = True; CONNECTS[s.a] += 1
+    async def disconnect(s): s.is_connected = False
+    def drop(s):                                       # simulate the link dropping
+        s.is_connected = False; s.cb and s.cb(s)
+    async def write_gatt_char(s, ch, data, response=True):
+        await asyncio.sleep(WRITE_S)
+        c = data.decode(); st = STATE[s.a]; op, v = c[:2], bytes.fromhex(c[2:])
+        if op == "SI": st[14] = 0 if v[0] else 0xC0
+        elif op == "SV": st[12] = v[0]
+    async def read_gatt_char(s, ch): await asyncio.sleep(WRITE_S); return bytes(STATE[s.a])
+class FakeScanner:
+    @staticmethod
+    async def find_device_by_address(a, timeout=10, **k):
+        await asyncio.sleep(SCAN_S); return type("D", (), {"address": a, "name": "Hatch"})()
+dev.BleakClient, dev.BleakScanner = FakeClient, FakeScanner
+
+from fastapi.testclient import TestClient
+from hatch_rest.api import app
+H = {"Authorization": "Bearer secret"}
+
+def timed(c, method, path):
+    t = time.perf_counter(); r = c.request(method, path, headers=H); return r, time.perf_counter() - t
+
+with TestClient(app) as c:
+    time.sleep(4.5)                                    # keep-alive connects both units in the background
+    h = c.get("/health").json()["devices"]
+    assert h["nursery"]["connected"] and h["big-girl-room"]["connected"], h
+
+    r, t = timed(c, "POST", "/nursery/power/on"); assert r.status_code == 200 and r.json()["power"]
+    print(f"power on (already connected):   {t*1000:5.0f} ms")
+    assert t < 0.5, t
+    for v in (20, 40, 60):
+        r, t = timed(c, "POST", f"/nursery/volume/{v}"); assert r.status_code == 200
+    print(f"volume change:                  {t*1000:5.0f} ms")
+    assert t < 0.5 and CONNECTS[N] == 1, (t, CONNECTS)   # no reconnects between commands
+
+    # link drops -> keep-alive reconnects on its own
+    CLIENTS[N].drop(); time.sleep(3)
+    assert c.get("/health").json()["devices"]["nursery"]["connected"] and CONNECTS[N] == 2
+    r, t = timed(c, "POST", "/nursery/power/off"); assert r.status_code == 200 and t < 0.5
+    print(f"after auto-reconnect:           {t*1000:5.0f} ms")
+
+    # one unit goes unreachable: its request fails within the deadline, not minutes
+    CLIENTS[B].drop(); HANG.add(B)
+    with ThreadPoolExecutor(2) as ex:
+        fb = ex.submit(timed, c, "POST", "/big-girl-room/power/on")
+        time.sleep(0.1)
+        fn = ex.submit(timed, c, "POST", "/nursery/power/on")     # healthy neighbour meanwhile
+        (rb, tb), (rn, tn) = fb.result(), fn.result()
+    print(f"unreachable unit fails after:   {tb*1000:5.0f} ms  -> {rb.status_code} {rb.json()['detail'][:60]}")
+    print(f"healthy neighbour meanwhile:    {tn*1000:5.0f} ms")
+    assert rb.status_code == 503 and tb < 5, (rb.status_code, tb)
+    assert rn.status_code == 200 and tn < 0.5, (rn.status_code, tn)
+
+    # during cooldown: immediate error instead of another wait
+    r, t = timed(c, "POST", "/big-girl-room/power/on")
+    print(f"retry during cooldown:          {t*1000:5.0f} ms  -> {r.status_code} {r.json()['detail'][-25:]}")
+    assert r.status_code == 503 and t < 0.2 and "retrying in" in r.json()["detail"]
+
+    # unit comes back: keep-alive reconnects after the cooldown, commands instant again
+    HANG.discard(B); time.sleep(6)
+    r, t = timed(c, "POST", "/big-girl-room/power/on")
+    print(f"recovered unit:                 {t*1000:5.0f} ms  -> {r.status_code}")
+    assert r.status_code == 200 and t < 0.5
+print("LATENCY OK")

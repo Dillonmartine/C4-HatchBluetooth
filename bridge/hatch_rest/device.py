@@ -20,6 +20,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import os
+import time
 from dataclasses import asdict, dataclass
 from enum import IntEnum
 from typing import Optional
@@ -111,14 +112,27 @@ class HatchRest:
         address: Optional[str] = None,
         name: str = "hatch",
         idle_disconnect: float = 5.0,
-        connect_timeout: float = 15.0,
-        retries: int = 3,
+        connect_timeout: float = 10.0,
+        retries: int = 2,
+        keep_connected: bool = False,
+        op_deadline: float = 25.0,
+        cooldown: float = 5.0,
+        keepalive_interval: float = 30.0,
     ):
         self.name = name
         self.address = address.upper() if address else None
         self.idle_disconnect = idle_disconnect
         self.connect_timeout = connect_timeout
         self.retries = retries
+        # keep_connected: hold the BLE link open and reconnect in the background, so
+        # commands are a single write (~100 ms) instead of scan+connect (seconds).
+        # Trade-off: the Hatch phone app can't connect to this unit while held.
+        self.keep_connected = keep_connected
+        self.op_deadline = op_deadline          # max time any one request may take
+        self.cooldown = cooldown                # after a failure, fail fast for this long
+        self.keepalive_interval = keepalive_interval
+        self._down_until = 0.0
+        self._keepalive_task: Optional[asyncio.Task] = None
 
         self._device: Optional[BLEDevice] = None
         self._client: Optional[BleakClient] = None
@@ -160,7 +174,7 @@ class HatchRest:
         for attempt in range(1, self.retries + 1):
             try:
                 async with _CONNECT_LOCK:
-                    dev = self._device or await self._discover()
+                    dev = self._device or await self._discover()   # cached device = no scan
                     client = BleakClient(
                         dev,
                         timeout=self.connect_timeout,
@@ -174,8 +188,9 @@ class HatchRest:
             except (BleakError, asyncio.TimeoutError, OSError, RuntimeError) as e:
                 last_exc = e
                 log.warning("[%s] connect attempt %d/%d failed: %s", self.name, attempt, self.retries, e)
-                self._device = None  # force a rescan; BlueZ caches go stale
-                await asyncio.sleep(1.0 * attempt)
+                self._device = None  # next attempt rescans; BlueZ caches go stale
+                if attempt < self.retries:
+                    await asyncio.sleep(0.5)
         raise ConnectionError(f"[{self.name}] could not connect: {last_exc}")
 
     def _schedule_idle_disconnect(self) -> None:
@@ -201,22 +216,69 @@ class HatchRest:
                 pass
             self._client = None
 
+    def start(self) -> None:
+        """Begin background keep-alive (only in keep_connected mode)."""
+        if self.keep_connected and not self._keepalive_task:
+            self._keepalive_task = asyncio.create_task(self._keepalive())
+
+    async def _keepalive(self) -> None:
+        # Connect up front, re-connect after drops, and read state periodically
+        # (which also keeps the cached state fresh for Control4's polling).
+        while True:
+            try:
+                if time.monotonic() >= self._down_until:
+                    # background (re)connects may queue behind the other unit's connect,
+                    # so give them a full scan+connect budget per attempt
+                    budget = max(self.op_deadline, (2 * self.connect_timeout + 1) * self.retries + 5)
+                    await self._run([], deadline=budget)
+            except asyncio.CancelledError:
+                raise
+            except Exception as e:  # logged by _run; keep going
+                log.debug("[%s] keepalive: %s", self.name, e)
+            connected = bool(self._client and self._client.is_connected)
+            wait = self.keepalive_interval if connected else max(1.0, self._down_until - time.monotonic())
+            await asyncio.sleep(wait)
+
+    @property
+    def connected(self) -> bool:
+        return bool(self._client and self._client.is_connected)
+
     async def close(self) -> None:
         if self._idle_task:
             self._idle_task.cancel()
+        if self._keepalive_task:
+            self._keepalive_task.cancel()
+            self._keepalive_task = None
         async with self._lock:
             await self._disconnect()
 
     # ---------- primitives ----------
 
-    async def _run(self, commands: list[str]) -> State:
-        """Send commands over one connection and return fresh state."""
+    async def _run(self, commands: list[str], deadline: Optional[float] = None) -> State:
+        """Send commands over one connection and return fresh state.
+
+        Fails fast instead of hanging: a request never takes longer than
+        op_deadline, and after a failure the unit is skipped (immediate error)
+        for `cooldown` seconds so a dead unit can't stall its neighbour.
+        """
+        now = time.monotonic()
+        if now < self._down_until and not self.connected:
+            raise ConnectionError(
+                f"[{self.name}] unreachable ({self.last_error}); retrying in {int(self._down_until - now) + 1}s")
         try:
-            state = await self._run_locked(commands)
+            limit = deadline or self.op_deadline
+            state = await asyncio.wait_for(self._run_locked(commands), timeout=limit)
+        except asyncio.TimeoutError:
+            self.last_error = f"[{self.name}] no response within {limit:g}s (out of range or Hatch app connected?)"
+            self._down_until = time.monotonic() + self.cooldown
+            asyncio.create_task(self._disconnect())
+            raise ConnectionError(self.last_error)
         except ConnectionError as e:
             self.last_error = str(e)
+            self._down_until = time.monotonic() + self.cooldown
             raise
         self.last_error = None
+        self._down_until = 0.0
         return state
 
     async def _run_locked(self, commands: list[str]) -> State:
@@ -227,9 +289,10 @@ class HatchRest:
                     for cmd in commands:
                         log.info("[%s] TX %s", self.name, cmd)
                         await client.write_gatt_char(CHAR_TX, cmd.encode(), response=True)
-                        await asyncio.sleep(0.15)
+                        if len(commands) > 1:
+                            await asyncio.sleep(0.05)
                     if commands:
-                        await asyncio.sleep(0.2)
+                        await asyncio.sleep(0.1)   # let the Hatch update its feedback
                     raw = await client.read_gatt_char(CHAR_FEEDBACK)
                     self.last_state = parse_feedback(bytes(raw))
                     break
@@ -240,7 +303,8 @@ class HatchRest:
                     await self._disconnect()
                     if attempt == 2:
                         raise ConnectionError(str(e)) from e
-            self._schedule_idle_disconnect()
+            if not self.keep_connected:
+                self._schedule_idle_disconnect()
             return self.last_state
 
     # ---------- public API ----------

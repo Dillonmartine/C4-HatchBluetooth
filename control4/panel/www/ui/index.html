@@ -201,6 +201,9 @@
   }
   var API = "http://" + (window.location.hostname || "127.0.0.1") + ":" + (qp("p") || "18000");
   var KEY = qp("k");
+  // Which driver this panel belongs to. Pushes from other Hatch drivers also reach
+  // this page; anything stamped with a different device id is ignored.
+  var OWN = qp("d");
   function hasC4() { return !!(window.C4 && typeof window.C4.sendCommand === "function"); }
 
   var COLORS = [
@@ -251,24 +254,79 @@
     x.send();
   }
 
-  // Payload from the driver: JSON wrapped in <hatchpanel>…</hatchpanel>
-  function fromXml(value) {
-    var m = /<hatchpanel>([\s\S]*)<\/hatchpanel>/.exec(String(value || ""));
-    if (!m) return null;
-    var txt = m[1].replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&amp;/g, "&");
-    try { return JSON.parse(txt); } catch (e) { return null; }
+  // ---------- payload parsing ----------
+  // The driver sends JSON inside <hatchpanel>…</hatchpanel>. Depending on the
+  // Navigator version it can reach us as raw XML, entity-escaped XML, inside a
+  // JSON wrapper, or as an object. Dig through all of those.
+  function unescapeXml(t) {
+    return String(t)
+      .replace(/&#x([0-9a-fA-F]+);/g, function (m, h) { return String.fromCharCode(parseInt(h, 16)); })
+      .replace(/&#(\d+);/g, function (m, d) { return String.fromCharCode(parseInt(d, 10)); })
+      .replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&apos;/g, "'")
+      .replace(/&amp;/g, "&");
   }
-  window.onDataToUi = function (value) { var d = fromXml(value); if (d) gotData(d); };
-  window.onSendCommandError = function () { onFail(); };
-  window.onSubscribeToDataToUiError = function () {};
+  function looksLikeState(o) { return o && typeof o === "object" && "power" in o && "volume" in o; }
+  function extractState(v, depth) {
+    depth = depth || 0;
+    if (v === null || v === undefined || depth > 6) return null;
+    if (typeof v === "object") {
+      if (looksLikeState(v)) return v;
+      if (typeof XMLSerializer !== "undefined" && v.nodeType) {
+        try { return extractState(new XMLSerializer().serializeToString(v), depth + 1); } catch (e) {}
+      }
+      for (var k in v) {
+        if (Object.prototype.hasOwnProperty.call(v, k)) { var r = extractState(v[k], depth + 1); if (r) return r; }
+      }
+      return null;
+    }
+    var str = String(v).replace(/^\s+|\s+$/g, "");
+    if (!str) return null;
+    // JSON wrapper first, so tags inside an encoded JSON string aren't read raw
+    var c0 = str.charAt(0);
+    if (c0 === "{" || c0 === "[" || c0 === '"') {
+      try { var j = JSON.parse(str); var rj = extractState(j, depth + 1); if (rj) return rj; } catch (e) {}
+    }
+    var m = /<hatchpanel>([\s\S]*?)<\/hatchpanel>/.exec(str);
+    if (m) {
+      var inner = unescapeXml(m[1]);
+      for (var i = 0; i < 3; i++) {                          // tolerate double-escaping
+        try { var o = JSON.parse(inner); if (looksLikeState(o)) return o; return extractState(o, depth + 1); }
+        catch (e) { var un = unescapeXml(inner); if (un === inner) break; inner = un; }
+      }
+      return null;
+    }
+    if (/&lt;hatchpanel|&amp;lt;hatchpanel|&#60;hatchpanel|&#x3c;hatchpanel/i.test(str)) return extractState(unescapeXml(str), depth + 1);
+    if (str.charAt(0) === "{" || str.charAt(0) === "[" || str.charAt(0) === '"') {
+      try { return extractState(JSON.parse(str), depth + 1); } catch (e) {}
+    }
+    return null;
+  }
+
+  var unparsed = 0, firstRawLogged = false;
+  function handleIncoming(value, source) {
+    if (!firstRawLogged && value !== undefined) {
+      firstRawLogged = true;
+      report("first " + source + " payload type=" + typeof value + " starts: " + String(value).substring(0, 160));
+    }
+    var d = extractState(value);
+    if (d) { gotData(d); return true; }
+    if (value !== undefined && value !== null && String(value).indexOf("<hatchpanel/>") < 0 && unparsed++ < 3) {
+      report("unrecognised " + source + " payload: " + String(value).substring(0, 200));
+    }
+    return false;
+  }
+  window.onDataToUi = function (value) { handleIncoming(value, "onDataToUi"); };
+  window.onSendCommandError = function (message) { report("sendCommand error: " + message); onFail(); };
+  window.onSubscribeToDataToUiError = function (message) { report("subscribe error: " + message); };
   window.onVariable = function () {};
   window.onSubscribeToVariableError = function () {};
 
   function c4Send(command, params) {
     try {
       // async=false -> driver UIRequest(); reply comes back through onDataToUi
-      window.C4.sendCommand(command, JSON.stringify(params || {}), false, true);
-    } catch (e) { onFail(); }
+      var ret = window.C4.sendCommand(command, JSON.stringify(params || {}), false, true);
+      if (ret !== undefined && ret !== null && ret !== "") handleIncoming(ret, "sendCommand-return");
+    } catch (e) { report("sendCommand threw: " + e.message); onFail(); }
   }
 
   function report(msg) {
@@ -285,6 +343,11 @@
   var firstData = true;
 
   function gotData(d) {
+    if (d.dev !== undefined && d.dev !== null) {
+      var dev = String(d.dev);
+      if (!OWN) { OWN = dev; report("panel bound to device " + dev); }   // first reply is our own
+      else if (dev !== OWN) return;                                        // another Hatch's push
+    }
     lastData = Date.now(); failures = 0;
     try { render(d); } catch (e) { report("render error: " + e.message); }
     if (firstData) { firstData = false; setTimeout(function () { layoutReport("panel loaded"); }, 600); }
@@ -508,8 +571,18 @@
   buildSwatches();
   buildSounds(FALLBACK_SOUNDS);
   function start() {
-    if (hasC4()) { try { window.C4.subscribeToDataToUi(true); } catch (e) {} }
+    report("panel start | C4 api " + (hasC4() ? "present" : "MISSING") + " | " +
+      (navigator.userAgent || "?").substring(0, 140) + " | view " + window.innerWidth + "x" + window.innerHeight);
     poll();
+    if (hasC4()) {
+      var subscribed = false;
+      var subscribe = function () {
+        if (subscribed) return; subscribed = true;
+        try { window.C4.subscribeToDataToUi(true); } catch (e) { report("subscribe threw: " + e.message); }
+      };
+      var waitOwn = setInterval(function () { if (lastData) { clearInterval(waitOwn); subscribe(); } }, 100);
+      setTimeout(function () { clearInterval(waitOwn); subscribe(); }, 4000);
+    }
     pollTimer = setInterval(function () { if (!document.hidden) poll(); }, hasC4() ? 3000 : 2000);
   }
   // Navigator may inject window.C4 just after load

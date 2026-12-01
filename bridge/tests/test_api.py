@@ -5,7 +5,7 @@ sys.path.insert(0, str(ROOT))
 
 cfg = pathlib.Path(tempfile.mkdtemp()) / "config.yaml"
 cfg.write_text((ROOT / "config.example.yaml").read_text())
-os.environ.update(HATCH_TOKEN="secret", HATCH_CONFIG_FILE=str(cfg), HATCH_IDLE_DISCONNECT="0.1")
+os.environ.update(HATCH_COOLDOWN="0", HATCH_TOKEN="secret", HATCH_CONFIG_FILE=str(cfg), HATCH_IDLE_DISCONNECT="0.1")
 
 import hatch_rest.device as dev
 
