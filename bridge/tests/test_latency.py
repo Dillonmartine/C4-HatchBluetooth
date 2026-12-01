@@ -14,14 +14,34 @@ def blank(): return bytearray(b"\0"*5+b"C"+bytes([255,0,0,100])+b"S"+bytes([3,50
 N, B = "AA:BB:CC:DD:EE:01", "AA:BB:CC:DD:EE:02"
 STATE = {N: blank(), B: blank()}
 HANG, CONNECTS, CLIENTS = set(), {N: 0, B: 0}, {}
+STALE, BTCTL, DISCONNECTED_ATTEMPTS = {N}, [], []      # nursery starts locked by a leftover BlueZ link
+async def fake_btctl(*args, timeout=8.0):
+    BTCTL.append(args)
+    if args[0] == "info":
+        return f"Device {args[1]}\n\tConnected: {'yes' if args[1] in STALE else 'no'}\n"
+    if args[0] == "disconnect":
+        STALE.discard(args[1]); return "Successful disconnected\n"
+    return ""
+dev.bluetoothctl = fake_btctl
+RSSI = {N: -61, B: -84}
+BTMGMT_MODE = {"m": "ok"}
+async def fake_btmgmt(*args, timeout=5.0):
+    addr, t = args[-1], args[args.index("-t") + 1]
+    if BTMGMT_MODE["m"] == "denied": return "Unable to get connection info. status 0x14 (Permission Denied)\n"
+    if BTMGMT_MODE["m"] == "missing": return ""
+    if t != "2": return "Get Connection Information for %s failed: Not Connected\n" % addr   # wrong type
+    return f"Connection Information for {addr} (LE Random)\n\tRSSI {RSSI[addr]}\tTX power 8\tmaximum TX power 10\n"
+dev.btmgmt = fake_btmgmt
 class FakeClient:
     def __init__(s, d, disconnected_callback=None, timeout=10, **k):
         s.a = d.address; s.is_connected = False; s.cb = disconnected_callback; s.timeout = timeout; CLIENTS[s.a] = s
     async def connect(s):
-        if s.a in HANG:                                # like real BLE: give up after the connect timeout
+        if s.a in STALE or s.a in HANG:                                # like real BLE: give up after the connect timeout
             await asyncio.sleep(s.timeout); raise asyncio.TimeoutError("connect timed out")
         await asyncio.sleep(CONNECT_S); s.is_connected = True; CONNECTS[s.a] += 1
-    async def disconnect(s): s.is_connected = False
+    async def disconnect(s):
+        if not s.is_connected: DISCONNECTED_ATTEMPTS.append(s.a)    # cleanup of an abandoned attempt
+        s.is_connected = False
     def drop(s):                                       # simulate the link dropping
         s.is_connected = False; s.cb and s.cb(s)
     async def write_gatt_char(s, ch, data, response=True):
@@ -47,6 +67,8 @@ with TestClient(app) as c:
     time.sleep(4.5)                                    # keep-alive connects both units in the background
     h = c.get("/health").json()["devices"]
     assert h["nursery"]["connected"] and h["big-girl-room"]["connected"], h
+    assert ("disconnect", N) in BTCTL and N not in STALE          # leftover link released at start-up
+    print("stale BlueZ link at start-up:   released, unit connected")
 
     r, t = timed(c, "POST", "/nursery/power/on"); assert r.status_code == 200 and r.json()["power"]
     print(f"power on (already connected):   {t*1000:5.0f} ms")
@@ -74,6 +96,9 @@ with TestClient(app) as c:
     assert rb.status_code == 503 and tb < 5, (rb.status_code, tb)
     assert rn.status_code == 200 and tn < 0.5, (rn.status_code, tn)
 
+    assert B in DISCONNECTED_ATTEMPTS, DISCONNECTED_ATTEMPTS        # abandoned attempt torn down
+    print("abandoned connect attempt:      cleaned up (no leaked link)")
+
     # during cooldown: immediate error instead of another wait
     r, t = timed(c, "POST", "/big-girl-room/power/on")
     print(f"retry during cooldown:          {t*1000:5.0f} ms  -> {r.status_code} {r.json()['detail'][-25:]}")
@@ -84,4 +109,20 @@ with TestClient(app) as c:
     r, t = timed(c, "POST", "/big-girl-room/power/on")
     print(f"recovered unit:                 {t*1000:5.0f} ms  -> {r.status_code}")
     assert r.status_code == 200 and t < 0.5
+    CLIENTS[N].drop(); STALE.add(N); BTCTL.clear()
+    time.sleep(8)
+    assert c.get("/health").json()["devices"]["nursery"]["connected"], c.get("/health").json()
+    assert ("disconnect", N) in BTCTL
+    print("stale link mid-run:             released after a failed attempt, reconnected")
+    # live signal strength while connected (no scan)
+    sig = c.get("/signal").json()
+    print("signal while running:          ", {k: (v["rssi"], v["quality"]) for k, v in sig.items()})
+    assert sig["nursery"]["rssi"] == -61 and sig["nursery"]["quality"] == "good"
+    assert sig["big-girl-room"]["rssi"] == -84 and sig["big-girl-room"]["quality"] == "fair"
+    RSSI[N] = -70; assert c.get("/signal").json()["nursery"]["rssi"] == -70      # fresh each call
+    assert c.get("/health").json()["devices"]["nursery"]["rssi"] is not None
+    BTMGMT_MODE["m"] = "denied"; s2 = c.get("/signal").json()["nursery"]
+    assert s2["rssi"] is None and "CAP_NET_ADMIN" in s2["note"], s2
+    BTMGMT_MODE["m"] = "missing"; assert c.get("/signal").json()["nursery"]["note"] == "btmgmt unavailable"
+    BTMGMT_MODE["m"] = "ok"
 print("LATENCY OK")

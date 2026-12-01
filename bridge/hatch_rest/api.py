@@ -168,9 +168,18 @@ async def health():
     return {"ok": True, "devices": {
         n: {"address": h.address, "label": settings.devices[n].label,
             "connected": h.connected,
+            "rssi": h.rssi,
             "cached_state": h.last_state.to_dict() if h.last_state else None,
             "last_error": h.last_error}
         for n, h in hatches.items()}}
+
+
+@app.get("/signal")
+async def signal(fresh: bool = True):
+    """Live signal strength of each connected unit (no Bluetooth scan needed)."""
+    if fresh:
+        await asyncio.gather(*(h.refresh_rssi() for h in hatches.values()), return_exceptions=True)
+    return {n: {"label": settings.devices[n].label, **h.signal()} for n, h in hatches.items()}
 
 
 @app.get("/devices", dependencies=[Depends(auth)])

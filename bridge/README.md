@@ -84,12 +84,34 @@ curl -X POST -H "Authorization: Bearer $TOKEN" "$PI/big-girl-room/power/off"
 ## Control4
 See the [top-level README](../README.md#control4-drivers) for the Control4 drivers in `control4/`. The bridge's own URL API (below) also works with any generic HTTP driver.
 
+## Signal strength (while running)
+```bash
+curl -s http://<pi>:8080/signal
+# {"charlotte": {"connected": true, "rssi": -80, "quality": "fair", ...}, "ariana": {...}}
+```
+- **How it's read:** from the live link using the kernel's Bluetooth management interface (`btmgmt conn-info`), so it works while the bridge is connected. A scan can't see a connected Hatch.
+- **Where it shows:** `/health` also shows each unit's last `rssi`. The keep-alive refreshes it every `HATCH_KEEPALIVE_INTERVAL` seconds.
+- **Quality bands:**
+
+  | Band | RSSI |
+  |---|---|
+  | excellent | -60 or better |
+  | good | down to -75 |
+  | fair | down to -85 |
+  | weak | down to -95 |
+  | unusable | below -95 |
+
+- **Permission:** this needs `CAP_NET_ADMIN`, which the systemd unit grants (`AmbientCapabilities=CAP_NET_ADMIN`). Remove those two lines from `hatch-rest.service` if you'd rather not grant it. Everything else still works, and `rssi` just shows `null` with a note.
+- **By hand:** `sudo btmgmt conn-info -t 2 <MAC>`. `-t 2` means an LE random address, which Hatch units use.
+
 ## Speed: stay-connected mode
 By default (`HATCH_KEEP_CONNECTED=true`), the bridge **holds each Hatch's Bluetooth link open** and reconnects on its own if it drops. A command is then a single write, about 0.1–0.2 s, instead of a scan and connect that takes several seconds.
 
 The link is also checked every `HATCH_KEEPALIVE_INTERVAL` seconds, which keeps the cached state fresh. So Control4's *Cached* polling also notices changes made with the Hatch's own button.
 
 **Trade-off:** each Hatch accepts one Bluetooth connection, so **the Hatch phone app can't connect** to a unit while the bridge holds it. If you still use the app, set `HATCH_KEEP_CONNECTED=false`. The bridge then connects per command, which is slower.
+
+**Leftover connections are released automatically.** A Hatch accepts one connection. If the Pi's Bluetooth service (BlueZ) is still holding a link from an earlier run or an abandoned attempt, the unit refuses new connections. The bridge checks for that at start-up and after any failed attempt, and releases it (`bluetoothctl disconnect`). The log shows `BlueZ still holds a connection … releasing it`. To check by hand: `bluetoothctl info <MAC> | grep Connected`.
 
 **An unreachable unit never hangs requests:**
 - A request gives up after at most `HATCH_OP_DEADLINE` seconds (default 25) with a clear 503.

@@ -14,7 +14,13 @@ ExecStart=/opt/hatch-rest/venv/bin/python -m hatch_rest
 Restart=always
 RestartSec=5
 
-# Hardening (BLE goes over D-Bus to bluetoothd, so no raw socket caps needed)
+# Signal strength of live links (GET /signal) is read from the kernel's Bluetooth
+# management interface, which needs CAP_NET_ADMIN. Remove these two lines if you
+# don't want that; everything else works without it (rssi just shows null).
+AmbientCapabilities=CAP_NET_ADMIN
+CapabilityBoundingSet=CAP_NET_ADMIN
+
+# Hardening (BLE itself goes over D-Bus to bluetoothd)
 NoNewPrivileges=true
 ProtectSystem=strict
 ProtectHome=true

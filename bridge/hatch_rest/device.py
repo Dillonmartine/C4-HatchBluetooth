@@ -20,6 +20,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import os
+import re
 import time
 from dataclasses import asdict, dataclass
 from enum import IntEnum
@@ -89,6 +90,95 @@ def parse_feedback(raw: bytes) -> State:
     )
 
 
+async def bluetoothctl(*args: str, timeout: float = 8.0) -> str:
+    """Run a bluetoothctl command and return its output ('' on any failure)."""
+    try:
+        proc = await asyncio.create_subprocess_exec(
+            "bluetoothctl", *args, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.STDOUT)
+        out, _ = await asyncio.wait_for(proc.communicate(), timeout=timeout)
+        return out.decode(errors="replace")
+    except Exception as e:  # missing binary, timeout, permissions
+        log.debug("bluetoothctl %s failed: %s", " ".join(args), e)
+        return ""
+
+
+async def release_stale(address: str, name: str = "") -> bool:
+    """If BlueZ still holds a connection to `address` that we don't own, drop it.
+    A Hatch accepts one connection, so a leftover link locks everyone out."""
+    if not address:
+        return False
+    info = await bluetoothctl("info", address)
+    if "Connected: yes" not in info:
+        return False
+    log.warning("[%s] BlueZ still holds a connection to %s that the bridge doesn't own; releasing it",
+                name, address)
+    await bluetoothctl("disconnect", address)
+    return True
+
+
+async def btmgmt(*args: str, timeout: float = 5.0) -> str:
+    """Run a btmgmt command and return its output ('' on any failure)."""
+    try:
+        proc = await asyncio.create_subprocess_exec(
+            "btmgmt", *args, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.STDOUT)
+        out, _ = await asyncio.wait_for(proc.communicate(), timeout=timeout)
+        return out.decode(errors="replace")
+    except Exception as e:
+        log.debug("btmgmt %s failed: %s", " ".join(args), e)
+        return ""
+
+
+_RSSI_RE = re.compile(r"RSSI\s*[:=]?\s*(-?\d+)", re.I)
+
+
+def _is_random_address(address: str) -> bool:
+    # LE random static addresses have the two most significant bits set (C0-FF)
+    try:
+        return int(address.split(":")[0], 16) >= 0xC0
+    except ValueError:
+        return False
+
+
+async def link_rssi(address: str) -> tuple[int | None, str | None]:
+    """RSSI of an *established* LE link (works while connected, unlike scanning).
+    Uses the kernel mgmt 'Get Connection Information' via btmgmt.
+    Returns (rssi, None) or (None, reason)."""
+    index = []
+    if _ADAPTER and _ADAPTER.startswith("hci") and _ADAPTER[3:].isdigit():
+        index = ["--index", _ADAPTER[3:]]
+    types = ["2", "1"] if _is_random_address(address) else ["1", "2"]   # 2 = LE random, 1 = LE public
+    last = ""
+    for t in types:
+        out = await btmgmt(*index, "conn-info", "-t", t, address)
+        m = _RSSI_RE.search(out)
+        if m:
+            return int(m.group(1)), None
+        last = out.strip().splitlines()[-1] if out.strip() else ""
+    if "Permission Denied" in last or "permission" in last.lower() or "not permitted" in last.lower():
+        return None, "needs CAP_NET_ADMIN (see hatch-rest.service)"
+    if not last:
+        return None, "btmgmt unavailable"
+    return None, last[:120]
+
+
+def describe(e: BaseException, timeout: float | None = None) -> str:
+    """Readable reason even for exceptions with no message (e.g. timeouts)."""
+    if isinstance(e, asyncio.TimeoutError) or type(e).__name__ == "TimeoutError":
+        return f"connect timed out{f' after {timeout:g}s' if timeout else ''} (out of range, or Hatch app connected?)"
+    msg = str(e).strip()
+    return f"{type(e).__name__}: {msg}" if msg else type(e).__name__
+
+
+def _quality(rssi: Optional[int]) -> Optional[str]:
+    if rssi is None:
+        return None
+    if rssi >= -60: return "excellent"
+    if rssi >= -75: return "good"
+    if rssi >= -85: return "fair"
+    if rssi >= -95: return "weak"
+    return "unusable"
+
+
 def find_hatch(adv_devices) -> Optional[BLEDevice]:
     for dev, adv in adv_devices.values():
         if MANUFACTURER_ID in (adv.manufacturer_data or {}):
@@ -133,6 +223,9 @@ class HatchRest:
         self.keepalive_interval = keepalive_interval
         self._down_until = 0.0
         self._keepalive_task: Optional[asyncio.Task] = None
+        self.rssi: Optional[int] = None          # signal of the live link, dBm
+        self.rssi_note: Optional[str] = None     # why rssi is unavailable
+        self.rssi_at: float = 0.0
 
         self._device: Optional[BLEDevice] = None
         self._client: Optional[BleakClient] = None
@@ -181,17 +274,25 @@ class HatchRest:
                         disconnected_callback=self._on_disconnect,
                         **_BT_KW,
                     )
-                    await client.connect()
+                    try:
+                        await client.connect()
+                    except BaseException:
+                        # failed or abandoned (deadline): BlueZ may still complete this
+                        # connection in the background, so tear it down explicitly
+                        asyncio.create_task(self._cleanup_attempt(client))
+                        raise
                 self._client = client
                 log.debug("[%s] BLE connected (attempt %d)", self.name, attempt)
                 return client
             except (BleakError, asyncio.TimeoutError, OSError, RuntimeError) as e:
                 last_exc = e
-                log.warning("[%s] connect attempt %d/%d failed: %s", self.name, attempt, self.retries, e)
+                log.warning("[%s] connect attempt %d/%d failed: %s", self.name, attempt, self.retries,
+                            describe(e, self.connect_timeout))
                 self._device = None  # next attempt rescans; BlueZ caches go stale
+                await release_stale(self.address, self.name)
                 if attempt < self.retries:
                     await asyncio.sleep(0.5)
-        raise ConnectionError(f"[{self.name}] could not connect: {last_exc}")
+        raise ConnectionError(f"[{self.name}] could not connect: {describe(last_exc, self.connect_timeout)}")
 
     def _schedule_idle_disconnect(self) -> None:
         if self._idle_task:
@@ -216,6 +317,13 @@ class HatchRest:
                 pass
             self._client = None
 
+    async def _cleanup_attempt(self, client) -> None:
+        try:
+            await asyncio.wait_for(client.disconnect(), timeout=5)
+        except BaseException:
+            pass
+        await release_stale(self.address, self.name)
+
     def start(self) -> None:
         """Begin background keep-alive (only in keep_connected mode)."""
         if self.keep_connected and not self._keepalive_task:
@@ -224,6 +332,7 @@ class HatchRest:
     async def _keepalive(self) -> None:
         # Connect up front, re-connect after drops, and read state periodically
         # (which also keeps the cached state fresh for Control4's polling).
+        await release_stale(self.address, self.name)   # leftover from a previous run?
         while True:
             try:
                 if time.monotonic() >= self._down_until:
@@ -236,8 +345,23 @@ class HatchRest:
             except Exception as e:  # logged by _run; keep going
                 log.debug("[%s] keepalive: %s", self.name, e)
             connected = bool(self._client and self._client.is_connected)
+            if connected:
+                await self.refresh_rssi()
             wait = self.keepalive_interval if connected else max(1.0, self._down_until - time.monotonic())
             await asyncio.sleep(wait)
+
+    async def refresh_rssi(self) -> Optional[int]:
+        if not self.connected:
+            self.rssi, self.rssi_note = None, "not connected"
+            return None
+        self.rssi, self.rssi_note = await link_rssi(self.address)
+        self.rssi_at = time.monotonic()
+        return self.rssi
+
+    def signal(self) -> dict:
+        age = round(time.monotonic() - self.rssi_at) if self.rssi_at else None
+        return {"connected": self.connected, "rssi": self.rssi, "rssi_age_s": age,
+                "quality": _quality(self.rssi), "note": None if self.rssi is not None else self.rssi_note}
 
     @property
     def connected(self) -> bool:
@@ -299,10 +423,10 @@ class HatchRest:
                 except ConnectionError:
                     raise  # _ensure_connected already retried
                 except (BleakError, asyncio.TimeoutError, OSError) as e:
-                    log.warning("[%s] BLE op failed (attempt %d): %s", self.name, attempt, e)
+                    log.warning("[%s] BLE op failed (attempt %d): %s", self.name, attempt, describe(e))
                     await self._disconnect()
                     if attempt == 2:
-                        raise ConnectionError(str(e)) from e
+                        raise ConnectionError(f"[{self.name}] {describe(e)}") from e
             if not self.keep_connected:
                 self._schedule_idle_disconnect()
             return self.last_state

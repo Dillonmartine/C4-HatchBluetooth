@@ -89,7 +89,8 @@ chown root:hatch "$ETC/config.yaml"; chmod 640 "$ETC/config.yaml"
 echo "==> systemd"
 cp "$SRC/hatch-rest.service" /etc/systemd/system/hatch-rest.service
 systemctl daemon-reload
-systemctl enable --now hatch-rest
+systemctl enable hatch-rest
+systemctl restart hatch-rest   # restart so an update takes effect (enable --now won't restart a running service)
 sleep 2
 systemctl --no-pager --lines=5 status hatch-rest || true
 
