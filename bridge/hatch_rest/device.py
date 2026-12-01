@@ -143,14 +143,6 @@ async def release_stale(address: str, name: str = "") -> bool:
     return True
 
 
-async def btmgmt(*args: str, timeout: float = 3.0) -> str:
-    """Run btmgmt; returns its output, '' on failure, or '__TIMEOUT__'."""
-    return await _run_tool("btmgmt", args, timeout)
-
-
-_RSSI_RE = re.compile(r"RSSI\s*[:=]?\s*(-?\d+)", re.I)
-
-
 def _is_random_address(address: str) -> bool:
     # LE random static addresses have the two most significant bits set (C0-FF)
     try:
@@ -161,26 +153,30 @@ def _is_random_address(address: str) -> bool:
 
 async def link_rssi(address: str) -> tuple[int | None, str | None]:
     """RSSI of an *established* LE link (works while connected, unlike scanning).
-    Uses the kernel mgmt 'Get Connection Information' via btmgmt.
+    Asks the kernel directly (mgmt Get Connection Information); no external tool.
     Returns (rssi, None) or (None, reason)."""
-    index = []
+    from . import mgmt
+    index = 0
     if _ADAPTER and _ADAPTER.startswith("hci") and _ADAPTER[3:].isdigit():
-        index = ["--index", _ADAPTER[3:]]
-    types = ["2", "1"] if _is_random_address(address) else ["1", "2"]   # 2 = LE random, 1 = LE public
-    last = ""
+        index = int(_ADAPTER[3:])
+    types = [mgmt.ADDR_LE_RANDOM, mgmt.ADDR_LE_PUBLIC] if _is_random_address(address) \
+        else [mgmt.ADDR_LE_PUBLIC, mgmt.ADDR_LE_RANDOM]
+    reason = "unknown"
     for t in types:
-        out = await btmgmt(*index, "conn-info", "-t", t, address)
-        if out == "__TIMEOUT__":
-            return None, "btmgmt timed out"          # don't try the other type; it would hang too
-        m = _RSSI_RE.search(out)
-        if m:
-            return int(m.group(1)), None
-        last = out.strip().splitlines()[-1] if out.strip() else ""
-    if "Permission Denied" in last or "permission" in last.lower() or "not permitted" in last.lower():
-        return None, "needs CAP_NET_ADMIN (see hatch-rest.service)"
-    if not last:
-        return None, "btmgmt unavailable"
-    return None, last[:120]
+        try:
+            rssi = await asyncio.wait_for(asyncio.to_thread(mgmt.get_conn_rssi, address, t, index), timeout=3)
+            return rssi, None
+        except PermissionError:
+            return None, "needs CAP_NET_ADMIN (see hatch-rest.service)"
+        except (asyncio.TimeoutError, TimeoutError):
+            return None, "kernel did not answer"
+        except mgmt.MgmtError as e:
+            reason = str(e)
+            if reason != "not connected":      # wrong address type also reads as "not connected"
+                return None, reason
+        except OSError as e:
+            return None, f"Bluetooth management unavailable ({e.strerror or e})"
+    return None, reason
 
 
 def describe(e: BaseException, timeout: float | None = None) -> str:

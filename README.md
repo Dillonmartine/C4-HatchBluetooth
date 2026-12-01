@@ -121,7 +121,8 @@ Tests run on any machine, with no Pi, Bluetooth or Control4 hardware needed:
 ```bash
 pip install -r bridge/requirements.txt httpx lupa pillow
 python bridge/tests/test_api.py                   # bridge API with two simulated Hatch units
-python bridge/tests/test_latency.py               # stay-connected speed, fail-fast, auto-reconnect
+python bridge/tests/test_latency.py               # stay-connected speed, fail-fast, auto-reconnect, /signal
+python bridge/tests/test_mgmt.py                  # kernel signal-strength request/reply encoding
 python control4/light/tests/test_driver.py        # light driver Lua (Lua 5.1) against the real bridge
 python control4/panel/tests/test_panel.py         # panel driver Lua: UIRequest bridge, HTTP API, programming
 python control4/panel/tests/bridge_check.py       # panel page in headless Chrome via a simulated window.C4

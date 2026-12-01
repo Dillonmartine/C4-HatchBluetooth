@@ -89,7 +89,7 @@ See the [top-level README](../README.md#control4-drivers) for the Control4 drive
 curl -s -H "Authorization: Bearer $TOKEN" http://<pi>:8080/signal
 # {"nursery": {"connected": true, "rssi": -72, "quality": "good", ...}, "big-girl-room": {...}}
 ```
-- **How it's read:** from the live link using the kernel's Bluetooth management interface (`btmgmt conn-info`), so it works while the bridge is connected. A scan can't see a connected Hatch.
+- **How it's read:** the bridge asks the kernel's Bluetooth management interface directly (the same request as `btmgmt conn-info`), so it works while the bridge is connected and doesn't depend on an external tool. A scan can't see a connected Hatch.
 - **Where it shows:** `/health` also shows each unit's last `rssi`. The keep-alive refreshes it every `HATCH_KEEPALIVE_INTERVAL` seconds.
 - **Quality bands:**
 

@@ -184,7 +184,7 @@ async def health():
 async def signal(fresh: bool = True):
     """Live signal strength of each connected unit (no Bluetooth scan needed)."""
     if fresh:
-        # never let a slow btmgmt hold the response; fall back to the last reading
+        # never let a slow kernel reply hold the response; fall back to the last reading
         try:
             await asyncio.wait_for(
                 asyncio.gather(*(h.refresh_rssi() for h in hatches.values()), return_exceptions=True),

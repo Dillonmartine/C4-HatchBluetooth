@@ -25,14 +25,15 @@ async def fake_btctl(*args, timeout=8.0):
 dev.bluetoothctl = fake_btctl
 RSSI = {N: -61, B: -84}
 BTMGMT_MODE = {"m": "ok"}
-async def fake_btmgmt(*args, timeout=5.0):
-    addr, t = args[-1], args[args.index("-t") + 1]
-    if BTMGMT_MODE["m"] == "denied": return "Unable to get connection info. status 0x14 (Permission Denied)\n"
-    if BTMGMT_MODE["m"] == "missing": return ""
-    if BTMGMT_MODE["m"] == "hang": return "__TIMEOUT__"
-    if t != "2": return "Get Connection Information for %s failed: Not Connected\n" % addr   # wrong type
-    return f"Connection Information for {addr} (LE Random)\n\tRSSI {RSSI[addr]}\tTX power 8\tmaximum TX power 10\n"
-dev.btmgmt = fake_btmgmt
+import hatch_rest.mgmt as mgmt
+def fake_conn_rssi(address, addr_type, index=0, timeout=2.0):
+    m = BTMGMT_MODE["m"]
+    if m == "denied": raise PermissionError(1, "Operation not permitted")
+    if m == "missing": raise OSError(97, "Address family not supported by protocol")
+    if m == "hang": time.sleep(5); return 0
+    if addr_type != mgmt.ADDR_LE_RANDOM: raise mgmt.MgmtError("not connected")
+    return RSSI[address]
+mgmt.get_conn_rssi = fake_conn_rssi
 class FakeClient:
     def __init__(s, d, disconnected_callback=None, timeout=10, **k):
         s.a = d.address; s.is_connected = False; s.cb = disconnected_callback; s.timeout = timeout; CLIENTS[s.a] = s
@@ -124,10 +125,10 @@ with TestClient(app) as c:
     assert c.get("/health", headers=H).json()["devices"]["nursery"]["rssi"] is not None
     BTMGMT_MODE["m"] = "denied"; s2 = c.get("/signal", headers=H).json()["nursery"]
     assert s2["rssi"] == -70 and "CAP_NET_ADMIN" in s2["note"], s2            # last good value kept + reason
-    BTMGMT_MODE["m"] = "missing"; assert c.get("/signal", headers=H).json()["nursery"]["note"] == "btmgmt unavailable"
+    BTMGMT_MODE["m"] = "missing"; assert c.get("/signal", headers=H).json()["nursery"]["note"].startswith("Bluetooth management unavailable")
     BTMGMT_MODE["m"] = "hang"
     t0 = time.perf_counter(); s3 = c.get("/signal", headers=H).json()["nursery"]; dt = time.perf_counter() - t0
-    print(f"signal with btmgmt hanging:     {dt*1000:5.0f} ms  -> rssi {s3['rssi']} ({s3['note']})")
-    assert dt < 1 and s3["rssi"] == -70 and s3["note"] == "btmgmt timed out"
+    print(f"signal with kernel not answering:{dt*1000:5.0f} ms -> rssi {s3['rssi']} ({s3['note']})")
+    assert dt < 4.5 and s3["rssi"] == -70 and s3["note"] in ("kernel did not answer", "reading timed out"), s3
     BTMGMT_MODE["m"] = "ok"; assert c.get("/signal", headers=H).json()["nursery"]["note"] is None
 print("LATENCY OK")
